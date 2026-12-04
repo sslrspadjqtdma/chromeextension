@@ -9,7 +9,7 @@ const DEFAULT_STATE = {
     starvingNotified: false
   },
   daily: {},
-  weather: { city: "Seoul", main: "", temp: null, fetchedAt: 0 },
+  weather: { city: "", main: "", description: "", temp: null, fetchedAt: 0, status: "" },
   settings: {
     petVisible: true,
     petCorner: "bottom-right",
@@ -27,7 +27,30 @@ const { formLabels, resolvePetForm, isRainyWeather } = self.SPRITES;
 const stageLabels = { egg: "부화 전", baby: "성장 중" };
 const EXPRESSION_HOLD_MS = 3000;
 
+// 도시: 화면에는 한국어, API에는 영문 (background.js의 SUPPORTED_CITIES와 같은 목록)
+const CITIES = [
+  { ko: "서울", en: "Seoul" },
+  { ko: "부산", en: "Busan" },
+  { ko: "인천", en: "Incheon" },
+  { ko: "대구", en: "Daegu" },
+  { ko: "대전", en: "Daejeon" },
+  { ko: "광주", en: "Gwangju" },
+  { ko: "울산", en: "Ulsan" },
+  { ko: "수원", en: "Suwon" },
+  { ko: "제주", en: "Jeju" }
+];
+const CITY_LABELS = Object.fromEntries(CITIES.map(({ ko, en }) => [en, ko]));
+// 날씨 배지 아이콘(화면 요소이므로 펫 말투 규칙과 무관)
+const WEATHER_ICONS = { Clear: "☀", Clouds: "☁", Rain: "☂", Drizzle: "☂", Thunderstorm: "☂", Snow: "❄" };
+const WEATHER_STATUS_LABELS = {
+  no_key: "키 없음",
+  config_error: "설정 파일 오류",
+  invalid_key: "키 확인 필요",
+  offline: "오프라인"
+};
+
 let state = structuredClone(DEFAULT_STATE);
+let stateLoaded = false; // 저장된 상태를 읽기 전에는 도시 선택 화면을 띄우지 않는다
 let usingExtensionApi = Boolean(globalThis.chrome?.runtime?.sendMessage && globalThis.chrome?.storage?.local);
 let messageTimer;
 let transientExpression = null;
@@ -95,6 +118,7 @@ function getTodayData() {
 }
 
 function render() {
+  renderCitySetup();
   renderStatus();
   renderWeather();
   renderSettings();
@@ -143,7 +167,9 @@ function renderStatus() {
   byId("exp-meter").style.width = `${levelExp * 10}%`;
   byId("fullness-label").textContent = String(fullness);
   byId("fullness-meter").style.width = `${fullness}%`;
-  byId("fullness-message").textContent = fullness === 0 ? "배가 고프다냥..." : fullness <= 50 ? "간식이 필요하다냥!" : "배가 든든하다냥!";
+  byId("fullness-message").textContent = fullness === 0
+    ? "배고파서 힘이 없어... 크앙??"
+    : fullness <= 50 ? "간식이 필요해!! 크앙!!" : "배가 든든해!! 크앙!!";
   byId("trait-label").textContent = traitPercent === null
     ? "아직 몰라요"
     : intelligence === 50 ? "균형 탐험가" : intelligence > 50 ? "공부하는 탐험가" : "호기심 탐험가";
@@ -175,26 +201,78 @@ function getTraitPercent() {
   return total > 0 ? Math.round((studyMs / total) * 100) : null;
 }
 
+function hasWeatherData(weather) {
+  return Boolean(weather?.main) && Number.isFinite(weather.temp) && Number.isFinite(weather.fetchedAt) && weather.fetchedAt > 0;
+}
+
+// 배지: 아이콘 + 기온 + 도시 / 키 없음 / 오프라인 / 키 확인 필요. 강제 전환 중이면 "(시연)"
 function renderWeather() {
   const weather = state.weather || {};
   const settings = state.settings || {};
   const override = settings.weatherOverride;
-  let label = "정보 없음";
+  const city = CITY_LABELS[weather.city] || "";
   let icon = "☁";
+  let label;
 
-  if (settings.fastMode && override === "rain") {
-    label = `${weather.city || "Seoul"} · 비`;
-    icon = "☂";
-  } else if (settings.fastMode && override === "clear") {
-    label = `${weather.city || "Seoul"} · 맑음`;
-    icon = "☀";
-  } else if (weather.main && Number.isFinite(weather.temp)) {
-    label = `${weather.city || "Seoul"} · ${Math.round(weather.temp)}°`;
-    icon = isRainyWeather(weather, settings) ? "☂" : "☀";
+  if (settings.fastMode && (override === "rain" || override === "clear")) {
+    const rain = override === "rain";
+    icon = rain ? "☂" : "☀";
+    label = `${city ? `${city} · ` : ""}${rain ? "비" : "맑음"} (시연)`;
+  } else if (!city) {
+    label = "도시 선택";
+  } else if (WEATHER_STATUS_LABELS[weather.status]) {
+    label = WEATHER_STATUS_LABELS[weather.status];
+  } else if (hasWeatherData(weather)) {
+    icon = isRainyWeather(weather, settings) ? "☂" : (WEATHER_ICONS[weather.main] || "≋");
+    label = `${Math.round(weather.temp)}° ${city}`;
+  } else if (weather.status === "rate_limited") {
+    label = "잠시 후 다시";
+  } else if (weather.status === "error") {
+    label = "정보 없음";
+  } else {
+    label = "불러오는 중";
   }
 
+  const badge = byId("weather-badge");
   byId("weather-label").textContent = label;
-  byId("weather-badge").querySelector("span").textContent = icon;
+  badge.querySelector("span").textContent = icon;
+  badge.title = hasWeatherData(weather) && weather.description ? `${city} · ${weather.description}` : label;
+}
+
+// 도시가 저장되지 않았으면(첫 실행·초기화 직후) 도시 선택 화면을 먼저 보여 준다.
+function renderCitySetup() {
+  const needsCity = stateLoaded && !CITY_LABELS[state.weather?.city];
+  const setup = byId("city-setup");
+  const wasShown = !setup.hidden;
+  setup.hidden = !needsCity;
+  byId("open-settings").disabled = needsCity;
+  if (needsCity) {
+    byId("main-view").hidden = true;
+    byId("settings-view").hidden = true;
+  } else if (wasShown) {
+    byId("main-view").hidden = false;
+  }
+}
+
+function buildCityControls() {
+  const select = byId("setting-city");
+  const options = byId("city-options");
+  for (const { ko, en } of CITIES) {
+    select.append(new Option(ko, en));
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "city-option";
+    button.textContent = ko;
+    button.addEventListener("click", async () => {
+      try {
+        await saveSettings({ city: en });
+        showMessage(`${ko} 날씨를 가져올게요.`);
+      } catch (error) {
+        showMessage(error.message || "도시를 저장하지 못했습니다.", true);
+      }
+    });
+    options.append(button);
+  }
 }
 
 function renderSettings() {
@@ -203,7 +281,7 @@ function renderSettings() {
   byId("setting-corner").value = settings.petCorner || "bottom-right";
   byId("setting-bubble-interval").value = String(settings.bubbleIntervalMin || 10);
   byId("setting-quiet-mode").checked = Boolean(settings.quietMode);
-  byId("setting-city").value = state.weather?.city || "Seoul";
+  byId("setting-city").value = CITY_LABELS[state.weather?.city] ? state.weather.city : "";
   byId("setting-fast-mode").checked = Boolean(settings.fastMode);
   byId("setting-weather-override").value = settings.weatherOverride || "auto";
   byId("weather-override-row").hidden = !settings.fastMode;
@@ -316,9 +394,13 @@ async function saveSettings(patch) {
   const settings = { ...state.settings, ...patch };
   const update = { settings };
   if (Object.hasOwn(patch, "city")) {
-    update.weather = { ...state.weather, city: patch.city };
+    if (!CITY_LABELS[patch.city]) throw new Error("목록에 있는 도시를 골라 주세요.");
+    // 옛 도시의 날씨는 지우고, background가 storage 변경을 보고 새 도시 날씨를 바로 가져온다.
+    update.weather = { ...state.weather, city: patch.city, main: "", description: "", temp: null, fetchedAt: 0 };
     delete settings.city;
   }
+  // FR-16: Fast Mode를 끄면 날씨 강제 전환은 자동으로 되돌린다.
+  if (patch.fastMode === false) settings.weatherOverride = "auto";
 
   if (usingExtensionApi) {
     await chrome.storage.local.set(update);
@@ -329,6 +411,7 @@ async function saveSettings(patch) {
     settings,
     weather: update.weather || state.weather
   };
+  renderCitySetup();
   renderSettings();
   renderWeather();
   renderStatus(); // 날씨 강제 전환 등으로 우산 여부가 바뀔 수 있다
@@ -382,7 +465,7 @@ async function handleFeed() {
     const result = await requestBackground("FEED");
     if (result.pet) state.pet = { ...state.pet, ...result.pet };
     showExpression("happy");
-    showMessage("간식을 맛있게 먹었다냥! +15%");
+    showMessage("냠냠 맛있어!! 포만감 +15%, 크앙!!!");
   } catch (error) {
     showMessage(error.message || "간식을 주지 못했습니다.", true);
   }
@@ -413,9 +496,11 @@ async function resetPet() {
 }
 
 async function initialize() {
+  buildCityControls();
   render();
   try {
     const response = await requestBackground("GET_STATE");
+    stateLoaded = true;
     mergeState(response.state);
   } catch (error) {
     showMessage(error.message || "저장된 상태를 불러오지 못했습니다.", true);

@@ -116,7 +116,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 5px;
-  max-width: 105px;
+  max-width: 150px;
   padding: 6px 8px;
   color: #e7f0d7;
   background: rgba(15, 43, 35, .43);
@@ -129,6 +129,55 @@ select:focus-visible {
 .weather-badge > span:first-child {
   color: #e7c576;
   font-size: 13px;
+}
+
+.weather-badge > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.icon-button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
+.city-setup {
+  margin-top: 14px;
+  padding: 18px 16px;
+  text-align: center;
+}
+
+.city-setup h2 {
+  margin: 0;
+  color: #28443a;
+  font-size: 15px;
+}
+
+.city-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.city-option {
+  min-height: 38px;
+  color: #28443a;
+  cursor: pointer;
+  background: #f6f1d8;
+  border: 2px solid #8fae8f;
+  border-radius: 4px;
+  box-shadow: 0 3px 0 rgba(17, 42, 33, .2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.city-option:hover,
+.city-option:focus-visible {
+  background: #fff8dc;
+  border-color: #476254;
+  outline: none;
 }
 
 .icon-button {

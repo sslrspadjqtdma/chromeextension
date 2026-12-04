@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 | :--- | :--- |
-| 문서 버전 | v1.18 (2026-12-05) |
+| 문서 버전 | v1.22 (2026-12-05) |
 | 제품 형태 | Chrome 확장프로그램 (Manifest V3) |
 | 개발 인원 | 1명 (확장프로그램 개발 처음, AI 도움을 받아 개발) |
 | 개발 기간 | 2026-12-03 ~ 2026-12-16 (2주) |
@@ -31,6 +31,10 @@
 | v1.16 | 12/5 | FR-24 공통 말풍선 간격 적용과 표시 시각 기록, 간격 내 자동 요약 폐기, 조용히 모드 비 시작 알림, fullscreen 말풍선 거부 보강 |
 | v1.17 | 12/5 | P0 시연 준비: `host_permissions`를 실제 P0 날씨 API인 OpenWeatherMap으로 제한하고, 결정 사항의 idle 기준을 일반 300초 / Fast Mode 60초로 정정 |
 | v1.18 | 12/5 | 팝업 LCD 화면 스타일(4.12 "LCD 디자인 규칙"): 6색 팔레트·도트 테두리·칸 막대·하트 5개·8x8 도트 아이콘·카테고리 무늬, Galmuri 번들(`fonts/`), 글씨 크기를 Galmuri 정수배(본문 20px·제목 24px·라벨 15px·작은 라벨 12px)로, 팝업 펫 `renderPet({ palette: "lcd" })`. 기능·데이터는 그대로 |
+| v1.19 | 12/5 | 큐레이션 추천 매치 점수를 사용자별 최적 가중 Jaccard 점수로 정규화하고, 10칸 막대·매치 단계·키워드/카테고리 근거를 표시 |
+| v1.20 | 12/5 | 페이지 펫 클릭 시 시간대·사이트 카테고리·알 상태에 맞는 짧은 인사말을 무작위로 표시하고 직전 대사 반복 방지 |
+| v1.21 | 12/5 | 페이지 펫 중복 표시 방지: 최상위 프레임만 렌더링하고 초기화 중복 가드 추가. 클릭 인사말·카테고리 JSON을 web-accessible resources로 제공해 content.js에서 로드하고, 로딩 중에는 fallback 인사말 사용 |
+| v1.22 | 12/5 | 페이지 펫 클릭은 인사말·카테고리 데이터 로드 완료 후 문맥 대사를 선택하고, 로드 실패 시에만 다양한 fallback 대사를 사용 |
 
 ---
 
@@ -278,7 +282,7 @@ else                                      → 호기심 탐험가 펫
 - 페이지 펫을 클릭하면 `happy` 반응이 나온다.
 - **기분 좋음 버프:** 10분 동안 EXP 1.2배, 펫 머리 위에 ♪ 표시. 쿨타임 30분 동안에는 반응만 나오고 버프는 다시 걸리지 않는다.
 - **삐짐:** 10초 안에 5번 넘게 클릭하면 `sad` 표정과 "그만 만져!!! 크앙!!" 말풍선이 뜨고, 30초 동안 클릭에 반응하지 않는다.
-- P1-3 구현 전에는 클릭 시 `happy` 반응만 있다.
+- P1-3 구현 전에는 클릭 시 `happy` 반응과 FR-26의 문맥 인사말만 제공한다.
 
 ### 4.6 라이브 채팅 감지 (P1-4)
 
@@ -321,7 +325,7 @@ else                                      → 호기심 탐험가 펫
     "tags": ["javascript", "튜토리얼", "웹개발"],
     "reason": "웹 기술을 탄탄히 익혀 보자!! 크앙!!" }
   ```
-- 카테고리 체류 비율과 상위 키워드로 만든 사용자 프로필과 각 사이트 태그의 유사도(가중 Jaccard)로 상위 3개를 고른다. 결과 유사도는 0~100 정수로 표시한다.
+- 카테고리 체류 비율과 상위 키워드로 만든 사용자 프로필과 각 사이트 태그의 가중 Jaccard 점수로 상위 3개를 고른다. 정렬 순서는 기존 가중 Jaccard 점수를 유지한다. 표시용 `matchScore`는 해당 프로필에서 가장 선호하는 카테고리와 모든 상위 키워드를 가진 이상적 사이트의 점수를 최댓값으로 삼아 `round(원점수 / 최댓값 × 100)`으로 정규화하고 0~100으로 제한한다. 최댓값이 0이면 0점이다. 분모는 사용자 프로필에만 의존하므로 추천 순위는 변하지 않는다.
 - 최근 7일 안에 방문한 도메인은 제외한다.
 
 **FR-19. 심화 아티클: 위키백과 (P1-1)**
@@ -330,7 +334,7 @@ else                                      → 호기심 탐험가 펫
 
 **FR-20. 추천 UI (P0)**
 - **근거 배너:** 예) *"GitHub 12회 방문 & 'react' 5회 검색"*
-- **추천 카드:** 제목, 출처 배지(`큐레이션` / `위키백과`), 유사도 배지(0~100%), `↳ 추천 사유`
+- **추천 카드:** 제목, 출처 배지(`큐레이션` / `위키백과`), 10칸 매치 막대와 단계 문구(`잘 맞아!!` ≥70, `어울려!!` 40~69, `새로운 도전!!` <40), 매치 키워드·카테고리 한 줄, `↳ 추천 사유`
 - 카드 클릭 시 `chrome.tabs.create()`로 새 탭에서 연다.
 - `[🔍 사이트탐색]` 클릭 시 새로 계산하고 `storage.local.recommendation`에 캐시한다. 팝업을 다시 열면 캐시 결과를 즉시 보여 준다. 펫은 3초간 `recommend` 표정을 짓는다.
 - 방문이 5회 미만이면 "조금 더 돌아다녀 볼게!! 크앙!!"라는 빈 상태를 보여 준다.
@@ -468,7 +472,8 @@ else                                      → 호기심 탐험가 펫
 - 설정한 모서리에 고정(여백 16px). 16x16 도트를 4배 확대한 64x64px
 - **Shadow DOM** 안에 렌더링해 호스트 페이지 CSS와 충돌하지 않게 하고 `z-index: 2147483647`을 준다.
 - 스타일은 manifest의 `css`로 넣지 않는다. manifest CSS는 호스트 페이지 전체에 적용되고 Shadow DOM 안에는 닿지 않기 때문이다. 대신 content.js에서 Shadow Root를 만든 뒤 `<style>` 태그로 내부에만 넣는다. 호스트 요소에는 `all: initial`을 줘서 페이지 스타일이 상속되지 않게 한다.
-- 클릭 시 `happy` 반응 (P1-3: 버프·삐짐)
+- 최상위 프레임에서만 펫을 렌더링하고, 같은 페이지에서 content.js가 다시 실행돼도 호스트를 중복 추가하지 않는다.
+- 클릭 시 `happy` 반응과 문맥 인사말을 제공한다. `data/messages.json`·`data/categories.json`은 manifest의 `web_accessible_resources`로 제공해 content.js가 로드한다. 일반 인사말에 현재 시간대(식사 시간 07–09·11–14·17–20, 밤 22–23, 새벽 00–05)와 hostname으로 판정한 사이트 카테고리(`watch`, `study`, `trend`) 대사를 더해 무작위로 고르고, 알 상태에는 알 전용 인사말도 후보에 더한다. 클릭은 데이터 로드 완료를 기다리며, 로드 실패 시에만 다양한 fallback 대사를 쓴다. 바로 앞 클릭과 같은 대사는 제외한다. (P1-3: 버프·삐짐)
 - 말풍선은 펫 옆에 표시되고, 추천 말풍선의 링크는 새 탭으로 연다.
 - 상태는 `chrome.storage.onChanged`로 구독해 모든 탭에 실시간 반영한다.
 - 전체화면(`document.fullscreenElement`)일 때와 숨긴 사이트에서는 표시하지 않는다.
@@ -599,7 +604,7 @@ web-agotchi/
     // P1-6: petSize, bubbleTypes, stretchIntervalMin, autoRecommendMax, bubbleDurationSec, petPositions
   },
   categoryOverrides: {},             // P1-5
-  recommendation: { generatedAt: 0, basis: "", items: [] },
+  recommendation: { generatedAt: 0, basis: "", items: [] }, // 큐레이션 항목은 원 유사도·matchScore·matchLabel·matchedKeywords·matchedCategory를 캐시
   bubble: { lastShownAt: 0, lastSummaryDate: "" }, // 마지막 실제 표시 시각과 자동 요약 처리일
   session: {
     activeTabId: 0, domain: "", category: "",
@@ -616,7 +621,8 @@ web-agotchi/
 | 보내는 쪽 → 받는 쪽 | 메시지 | 용도 |
 | :--- | :--- | :--- |
 | content → background | `PAGE_READY` | 펫을 그린 뒤 전송. 활성 탭이면 어제 일일 요약 시도(응답 `{ ok, shown }`) |
-| content → background | `PET_CLICKED` | 쓰다듬기 |
+| content 내부 처리 | 페이지 펫 클릭 | `happy` 반응과 FR-26 문맥 인사말. 클릭 대사는 background로 보내지 않음 |
+| content → background | `PET_CLICKED` | (P1-3) 쓰다듬기 버프 요청 (미구현) |
 | content → background | `CHAT_SENT` | (P1-4) 채팅 1회 |
 | content → background | `OPEN_TAB` | 말풍선 링크를 `chrome.tabs.create()`로 새 탭에서 열기 (http(s)만 허용) |
 | popup → background | `FEED`, `RECOMMEND`, `PLAY_SUMMARY`, `RESET`, `SETTLE_NOW` | 버튼 동작, 팝업 열 때 현재 탭 정산 |

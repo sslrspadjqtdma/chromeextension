@@ -3,11 +3,13 @@
 (function () {
   "use strict";
 
-  if (window.top !== window || document.getElementById("web-agotchi-pet-host")) return;
+  if (window !== window.top) return;
+  if (window.__webAgotchiPetInitialized || document.getElementById("web-agotchi-pet-host")) return;
   if (!self.SPRITES || typeof self.renderPet !== "function") {
     console.error("[Web-agotchi] sprites.js가 로드되지 않아 펫을 그릴 수 없습니다.");
     return;
   }
+  window.__webAgotchiPetInitialized = true;
 
   const { resolvePetForm, isRainyWeather } = self.SPRITES;
   const PET_SIZE = 64; // 16x16 도트 × 4배
@@ -16,11 +18,54 @@
   const BUBBLE_MS = 5000;
   const BUBBLE_MAX_LENGTH = 200;
   const CORNERS = ["bottom-right", "bottom-left", "top-right", "top-left"];
+  const CLICK_GREETING_GROUPS = ["general", "meal", "night", "dawn", "watch", "study", "trend", "egg"];
+  const SITE_CATEGORIES = ["study", "watch", "trend", "community"];
+  const FALLBACK_GREETINGS = [
+    "심심해?? 놀자, 크앙!!",
+    "오늘도 화이팅!! 크앙!!",
+    "나랑 같이 놀자!! 크앙!!"
+  ];
 
   const view = { pet: null, weather: null, settings: null };
   let reaction = null; // { expression, until }
   let reactionTimer;
   let bubbleTimer;
+  let lastGreeting = "";
+
+  function loadGreetingData() {
+    return Promise.all([
+      fetch(chrome.runtime.getURL("data/messages.json")),
+      fetch(chrome.runtime.getURL("data/categories.json"))
+    ]).then(async ([messagesResponse, categoriesResponse]) => {
+      if (!messagesResponse.ok || !categoriesResponse.ok) {
+        throw new Error("인사말 데이터를 불러오지 못했습니다.");
+      }
+      const [messages, categories] = await Promise.all([
+        messagesResponse.json(),
+        categoriesResponse.json()
+      ]);
+      const greetings = messages?.click;
+      if (!greetings || CLICK_GREETING_GROUPS.some((group) => (
+        !Array.isArray(greetings[group])
+        || greetings[group].length === 0
+        || greetings[group].some((line) => typeof line !== "string" || line.trim() === "")
+      ))) {
+        throw new Error("messages.json의 클릭 대사 목록이 올바르지 않습니다.");
+      }
+      if (SITE_CATEGORIES.some((category) => (
+        !Array.isArray(categories?.[category])
+        || categories[category].some((domain) => typeof domain !== "string")
+      ))) {
+        throw new Error("categories.json의 도메인 목록이 올바르지 않습니다.");
+      }
+      return { greetings, categories };
+    });
+  }
+
+  const greetingDataPromise = loadGreetingData().catch((error) => {
+    console.error("[Web-agotchi] 클릭 인사말 데이터를 읽지 못했습니다.", error);
+    return null;
+  });
 
   const host = document.createElement("div");
   host.id = "web-agotchi-pet-host";
@@ -325,11 +370,63 @@
     }
   }
 
+  function categoryForCurrentSite(categories) {
+    const hostname = location.hostname.toLowerCase().replace(/^www\./, "");
+    const labels = hostname.split(".");
+    for (let index = 0; index < labels.length; index += 1) {
+      const candidate = labels.slice(index).join(".");
+      for (const category of SITE_CATEGORIES) {
+        if (categories[category].includes(candidate)) return category;
+      }
+    }
+    return "etc";
+  }
+
+  function chooseClickGreeting(greetings, category, form, hour) {
+    const candidates = [...greetings.general];
+    let timeGroup = "";
+    if ((hour >= 7 && hour <= 9) || (hour >= 11 && hour <= 14) || (hour >= 17 && hour <= 20)) {
+      timeGroup = "meal";
+    } else if (hour >= 22 && hour <= 23) {
+      timeGroup = "night";
+    } else if (hour >= 0 && hour <= 5) {
+      timeGroup = "dawn";
+    }
+    if (timeGroup) candidates.push(...greetings[timeGroup]);
+    if (["watch", "study", "trend"].includes(category)) candidates.push(...greetings[category]);
+    if (form === "egg") candidates.push(...greetings.egg);
+
+    const withoutRepeat = candidates.filter((line) => line !== lastGreeting);
+    const pool = withoutRepeat.length > 0 ? withoutRepeat : candidates;
+    const greeting = pool[Math.floor(Math.random() * pool.length)];
+    if (typeof greeting !== "string") throw new Error("클릭 대사를 고르지 못했습니다.");
+    lastGreeting = greeting;
+    return greeting;
+  }
+
+  function chooseFallbackGreeting() {
+    const candidates = FALLBACK_GREETINGS.filter((line) => line !== lastGreeting);
+    const pool = candidates.length > 0 ? candidates : FALLBACK_GREETINGS;
+    const greeting = pool[Math.floor(Math.random() * pool.length)];
+    lastGreeting = greeting;
+    return greeting;
+  }
+
   // ---------- 이벤트 ----------
 
-  petButton.addEventListener("click", () => {
+  // Pet clicks are local UI interactions, not background alerts.
+  petButton.addEventListener("click", async () => {
     react("happy");
-    showBubble("반가워!! 크앙!!"); // 확인용
+    const data = await greetingDataPromise;
+    const greeting = data
+      ? chooseClickGreeting(
+        data.greetings,
+        categoryForCurrentSite(data.categories),
+        resolvePetForm(view.pet),
+        new Date().getHours()
+      )
+      : chooseFallbackGreeting();
+    showBubble(greeting);
   });
 
   bubble.addEventListener("click", hideBubble);

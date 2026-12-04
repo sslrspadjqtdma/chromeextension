@@ -36,5 +36,11 @@
       "js": ["sprites.js", "content.js"],
       "run_at": "document_idle"
     }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["data/messages.json", "data/categories.json"],
+      "matches": ["<all_urls>"]
+    }
   ]
 }

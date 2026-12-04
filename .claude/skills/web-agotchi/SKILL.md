@@ -5,11 +5,11 @@ description: Web-agotchi(웹서핑으로 키우는 아기 공룡 픽셀 펫, Chr
 
 # Web-agotchi 개발 스킬
 
-이 저장소에서 작업하기 전에 **`AGENTS.md`(개발 규칙)와 `PRD.md`(요구사항, 현재 v1.17)를 먼저 읽는다.** 이 문서는 그 둘을 대신하지 않고, 지금까지 만든 내용과 작업하며 정한 결정·함정을 정리한 것이다. 충돌하면 PRD·AGENTS가 우선한다.
+이 저장소에서 작업하기 전에 **`AGENTS.md`(개발 규칙)와 `PRD.md`(요구사항, 현재 v1.22)를 먼저 읽는다.** 이 문서는 그 둘을 대신하지 않고, 지금까지 만든 내용과 작업하며 정한 결정·함정을 정리한 것이다. 충돌하면 PRD·AGENTS가 우선한다.
 
 ## 1. 진행 상황 (2026-12-05 기준)
 
-PRD 10장 일정 기준. `main`에는 P0 기능이 통합되어 있다. 현재 브랜치는 `feat/demo-prep`이며 P0 중간 발표 데모를 준비·검증 중이다.
+PRD 10장 일정 기준. `main`에는 P0 기능이 통합되어 있다. 현재 브랜치는 `feat/lcd-ui`이며 추천 카드의 사용자별 매치 점수와 근거 표시를 개선했다.
 
 | 단계 | 상태 | 브랜치 |
 |---|---|---|
@@ -23,30 +23,34 @@ PRD 10장 일정 기준. `main`에는 P0 기능이 통합되어 있다. 현재 �
 | 검색어 수집(구글·네이버·다음·유튜브·야후·Bing), 리포트 탭, `summarize()`·일일 요약, 7일 보관, 서브도메인 합치기, AI 도구 분류 | 완료 | feat/report |
 | 제목 키워드 수집, 관심사 프로필, 큐레이션 추천·캐시·추천 UI | 완료 | feat/recommend |
 | 말풍선 간격 규칙(FR-24), 초기화 흐름 | 완료 | feat/p0-polish |
-| **P0 데모 준비: 권한 최소화, 5분 Fast Mode 확인** | **진행 중** | **feat/demo-prep** |
+| P0 데모 준비: 권한 최소화, 5분 Fast Mode 확인 | 완료 | feat/demo-prep |
+| LCD 팝업 스타일과 추천 매치 점수·근거 UI | 완료 | feat/lcd-ui |
+| 리포트 카테고리 무늬·퍼센트 범례·최소 표시 폭 | 완료 | feat/lcd-ui |
+| 페이지 펫 클릭 인사말: 시간대·사이트·알 상태별 대사, iframe 중복 방지·비동기 로드 대기·실패 fallback | 완료 | feat/lcd-ui |
 | **README** | **다음 단계** | — |
 
-아직 없는 것: `README.md`. 전체 자동 테스트 58개 통과. `host_permissions`는 OpenWeatherMap만 남겼고, 위키백과·Advice Slip 권한은 미구현 P1이므로 제거했다. 일반/Fast idle 기준 문서 불일치도 각각 300초/60초로 정정했다. 자동 말풍선은 `bubble.lastShownAt`을 공유하며 설정 간격 안이면 재전송 없이 버린다. 진화·굶주림·버튼 요약은 간격 예외이고, 조용히 모드의 비 시작은 알림으로 대체한다. Fast Mode 포만감은 90초마다 5% 감소하므로 5분 데모에서 배고픔·굶주림을 확인할 때는 서비스 워커 콘솔에서 포만감과 `lastFullnessCalcAt`을 사전 설정한다. P1(위키, 한마디, 쓰다듬기 버프, 채팅·응원단장, 제목 보정, 리포트 카테고리 수정, 검색어 개별 삭제, 고급 말풍선 설정, 팝업 진화 축하 연출)과 P2는 요청 전에는 만들지 않는다.
+아직 없는 것: `README.md`. 추천 정렬은 원 가중 Jaccard 점수로 유지하고, 화면 점수는 사용자 프로필의 이상적 매치 점수에 대한 비율로 정규화한다. 기존 추천 캐시는 `matchScore`가 없을 수 있으므로 팝업은 캐시 내 최고 원 유사도 기준의 정규화 점수를 임시 표시한다. 리포트 카테고리 막대와 범례는 같은 무늬를 쓴다: 공부=단색, 시청=점무늬, 트렌드=체커, 커뮤니티=세로 줄무늬, 기타=빈 배경. 범례는 0% 항목을 숨기고 정수 퍼센트를 표시하며, 막대는 비영 항목을 최소 2% 폭(무늬 한 칸과 2px 구분선이 보이는 크기)으로 표시하도록 비율을 재분배한다. 현재 전체 자동 테스트 66개 통과. `host_permissions`는 OpenWeatherMap만 남겼고, 위키백과·Advice Slip 권한은 미구현 P1이므로 제거했다. 일반/Fast idle 기준 문서 불일치도 각각 300초/60초로 정정했다. 자동 말풍선은 `bubble.lastShownAt`을 공유하며 설정 간격 안이면 재전송 없이 버린다. 진화·굶주림·버튼 요약은 간격 예외이고, 조용히 모드의 비 시작은 알림으로 대체한다. 페이지 펫 클릭은 quiet mode 설정과 관계없이 페이지 말풍선으로 직접 표시하고 Chrome 알림을 만들지 않는다. Fast Mode 포만감은 90초마다 5% 감소하므로 5분 데모에서 배고픔·굶주림을 확인할 때는 서비스 워커 콘솔에서 포만감과 `lastFullnessCalcAt`을 사전 설정한다. P1(위키, 한마디, 쓰다듬기 버프, 채팅·응원단장, 제목 보정, 리포트 카테고리 수정, 검색어 개별 삭제, 고급 말풍선 설정, 팝업 진화 축하 연출)과 P2는 요청 전에는 만들지 않는다.
+페이지 펫 클릭 인사말은 `data/messages.json`의 대사를 content.js에서 로드하고, `data/categories.json`의 현재 hostname 매칭으로 watch/study/trend 문맥을 결정한다. 두 JSON은 manifest `web_accessible_resources`에 `<all_urls>` 매치로 등록한다. 클릭은 데이터 로드 완료를 기다리고, 로드가 실패한 경우에만 content.js의 다양한 fallback 대사를 쓴다. 페이지 클릭은 `quietMode`와 관계없이 직접 말풍선으로 표시하며, `PET_CLICKED` 메시지나 `chrome.notifications`/`announce()`를 사용하지 않는다. 페이지 펫은 최상위 프레임에 한 번만 추가한다.
 
 ## 2. 파일별 책임
 
 | 파일 | 역할 |
 |---|---|
-| `manifest.json` | MV3. 권한 `storage, tabs, idle, alarms, notifications`. `background.js`는 `type: module`. content script는 `sprites.js` → `content.js` 순서. 아이콘 16/48/128 |
+| `manifest.json` | MV3. 권한 `storage, tabs, idle, alarms, notifications`. `background.js`는 `type: module`. content script는 `sprites.js` → `content.js` 순서. `data/messages.json`, `data/categories.json`은 content script fetch를 위해 `web_accessible_resources`로 공개. 아이콘 16/48/128 |
 | `background.js` | 서비스 워커. 날씨, 방문 추적·체류 정산, 분류·제외, 검색어·제목 키워드, EXP·부화·진화, 포만감, 알림, 일일 요약, 큐레이션 추천·캐시, 7일 정리, 메시지 처리 |
 | `recommender.js` | 제목 토큰화, 최근 7일 관심사 프로필, 가중 Jaccard 큐레이션 추천 |
 | `report.js` | 전역 `self.WebagotchiReport`. `summarize(dateKey)`(비동기, storage·데이터 파일을 직접 읽음), 순수 함수 `buildSummary()`, `formatDuration`, `siteKey`/`registrableDomain`, `displayName`, `aggregateDay`, `loadReportData`(messages·names·knownDomains 캐시). background와 popup이 같이 쓴다 |
 | `sprites.js` | 전역 `self.SPRITES`, `self.renderPet()`. 16x16 레이어(몸통 + 눈 4~6행 + 액세서리), 비 오면 20x20 캔버스 + 우산. `resolvePetForm(pet)`, `isRainyWeather(weather, settings)`, `formLabels` |
-| `content.js` | 페이지 펫. Shadow DOM(closed), 내부 `<style>`만. 표정·반응(happy/recommend/진화), `showBubble(text, { link })`, `SHOW_BUBBLE` 수신, 링크는 `OPEN_TAB`, 첫 렌더 후 `PAGE_READY` 전송. 전체화면이면 말풍선 응답 `shown:false`; 링크 오류 대사도 말투 규칙 준수 |
-| `popup.html/js/css` | 상태/추천/리포트 탭 + 설정 패널. 첫 실행·초기화 후 도시 선택 화면. `petVisible`, `petCorner`, `hiddenDomains`, `bubbleIntervalMin`, `quietMode`, 도시, `fastMode`, `weatherOverride`를 즉시 저장하고 storage 변경으로 동기화. 초기화는 확인 모달 → `RESET` → storage clear 및 기본값 재생성 |
+| `content.js` | 최상위 프레임에서만 펫을 만들고 실행 중복·기존 호스트를 검사한다. Shadow DOM(closed), 내부 `<style>`만. `data/messages.json`·`data/categories.json`을 fetch해 클릭 대사를 시간대·현재 hostname 카테고리·알 상태 후보에서 무작위 선택하고 직전 대사를 피한다. 클릭은 데이터 로드 완료를 기다리며 로드 실패에만 로컬 fallback을 사용한다. 클릭은 `happy` 3초 반응과 페이지 말풍선만 사용하며 알림 API/백그라운드 메시지는 호출하지 않는다. 전체화면이면 말풍선 응답 `shown:false`; 링크 오류 대사도 말투 규칙 준수 |
+| `popup.html/js/css` | 상태/추천/리포트 탭 + 설정 패널. 리포트 카테고리 막대/범례는 동일한 구별 무늬를 쓰고, 0% 항목은 숨기며 비영 막대는 최소 2% 폭과 2px 구분선을 보장한다. 첫 실행·초기화 후 도시 선택 화면. `petVisible`, `petCorner`, `hiddenDomains`, `bubbleIntervalMin`, `quietMode`, 도시, `fastMode`, `weatherOverride`를 즉시 저장하고 storage 변경으로 동기화. 초기화는 확인 모달 → `RESET` → storage clear 및 기본값 재생성 |
 | `data/categories.json` | `{ study, watch, trend, community: [도메인], names: { 도메인: 표시 이름 } }`. study에 AI 도구 포함 |
 | `data/sensitive_domains.json` | `{ domains:[] }` 은행·증권·카드·간편결제·`gov.kr`·`go.kr` |
 | `data/curated_sites.json` | 카테고리별 큐레이션 사이트·태그·추천 사유 |
 | `data/stopwords.json` | 제목 키워드 불용어와 사이트명 |
-| `data/messages.json` | `summary.{dayLabels, withSearch, withSearchOnce, withoutSearch, withoutSearchFirst, verbs, comments, empty}` 요약 템플릿 |
+| `data/messages.json` | `click.{general, meal, night, dawn, watch, study, trend, egg}` 페이지 펫 클릭 인사말과 `summary.{dayLabels, withSearch, withSearchOnce, withoutSearch, withoutSearchFirst, verbs, comments, empty}` 요약 템플릿 |
 | `sprite-preview.html` | 형태 6 × 표정 4 × 맑음/비 48칸 미리보기(개발용) |
 | `tests/` | Node 내장 `node:test` 자동 테스트 |
-| `tests/content.test.mjs` | VM의 최소 DOM mock으로 content script의 fullscreen 말풍선 거부를 검증 |
+| `tests/content.test.mjs` | VM의 최소 DOM mock으로 content script의 fullscreen 거부, 문맥 인사말 선택, 로딩 및 fallback, 중복 렌더링을 검증 |
 | `config.json` | 로컬 OpenWeatherMap 키. `.gitignore`의 `config.json*`로 제외. **읽거나 출력하지 않는다** |
 
 ## 3. 저장 데이터 (AGENTS.md 5장 + 추가된 의미)
@@ -117,6 +121,7 @@ PRD 10장 일정 기준. `main`에는 P0 기능이 통합되어 있다. 현재 �
 - quiet mode에서는 자동 말풍선을 띄우지 않고 알림을 보낸다. 일일 요약·배고픔·진화·굶주림은 기존 알림 처리, 비 시작은 `web-agotchi-rain` 알림으로 대체한다. 사이트탐색은 FR-20에 따라 `recommend` 반응만 표시하고 말풍선은 띄우지 않는다.
 - 알림 아이콘은 `images/icon128.png`.
 
+
 ## 5. 펫 대사 (AGENTS.md 8장 말투 규칙)
 
 친근한 반말 + 끝에 "크앙", 느낌표·물음표는 2~3개씩, 이모지 없음, 30자 이내. **예외: 일일 요약 말풍선만 60자·두 문장까지.** 버튼·배지 아이콘·오류 안내는 규칙과 무관.
@@ -127,7 +132,12 @@ PRD 10장 일정 기준. `main`에는 P0 기능이 통합되어 있다. 현재 �
 | 진화 | 공부를 열심히 해서 개발자가 됐어!! 크앙!!! / 영상을 많이 봐서 스트리머가 됐어!! 크앙!!! / 여기저기 구경해서 탐험가가 됐어!! 크앙!!! |
 | 배고픔 / 굶주림 | 배고파!! 간식 줘, 크앙!! / 배고파서 힘이 없어... 크앙!! |
 | 비 시작 | 비 온다!! 우산 챙겨, 크앙!!! |
-| 펫 클릭 | 반가워!! 크앙!! |
+| 펫 클릭 - 일반 | 심심해?? 놀자, 크앙!! / 오늘도 화이팅!! 크앙!! |
+| 펫 클릭 - 식사 시간 (07–09, 11–14, 17–20) | 밥 먹었어?? 크앙!! / 맛있는 거 먹었어?? 크앙!! |
+| 펫 클릭 - 밤 (22–23) / 새벽 (00–05) | 이제 자야지!! 크앙!! / 왜 안 자고 있어?? 크앙!! |
+| 펫 클릭 - 사이트 `watch` / `study` / `trend` | 재밌어?? 크앙!! / 집중 잘 돼?? 크앙!! / 구경 재밌어?? 크앙!! |
+| 펫 클릭 - 알 | 꿈틀꿈틀... 곧 나올래, 크앙!! |
+| 펫 클릭 동작 | 일반 대사에 해당 시간대·사이트 대사를 더해 무작위 선택하고, 알 상태면 알 대사도 후보에 추가한다. 바로 앞 대사는 반복하지 않으며 `happy` 반응은 3초간 유지한다. P1 쓰다듬기 버프·삐짐은 포함하지 않는다. |
 | 간식(팝업) | 냠냠 맛있어!! 포만감 +15%, 크앙!!! |
 | 링크 열기 오류 | 새로고침해 줘!! 크앙!! / 새 탭을 못 열었어!! 크앙!! |
 | 일일 요약 (검색 있음) | 어제는 GitHub에서 2시간 공부했어!! 'react'를 5번이나 검색했어, 크앙!! |
@@ -162,7 +172,7 @@ node --test tests/
   - `env.bubbleShown`: `false`면 말풍선 표시 실패, `"missing"`이면 content script 없음.
   - `content.test.mjs`: VM mock에서 실제 `content.js` 메시지 핸들러를 실행해 fullscreen 거부를 검증한다.
   - 테스트 안에서는 `globalThis.WebagotchiReport`로 report.js 함수를 직접 쓸 수 있다.
-- 현재 57개: 방문 추적 11개(`tracking.test.mjs`), 진화·포만감 18개(`evolution-fullness.test.mjs`), 검색어·리포트·요약·보관 21개(`report.test.mjs`), 제목 키워드·관심사·큐레이션 추천 6개(`recommendation.test.mjs`), fullscreen 말풍선 1개(`content.test.mjs`). 전체 실행은 `node --test tests/*.test.mjs`를 사용한다.
+- 전체 자동 테스트는 `node --test tests/*.test.mjs`로 실행한다. `content.test.mjs`는 fullscreen 거부, greeting resource 선언·로드, 시간대별 선택(0~23시), 사이트·알 상태별 선택, 반복 클릭의 대사 다양성, quiet mode에서도 알림 없이 페이지 말풍선으로 표시, 데이터 로딩 대기·실패 fallback, iframe 및 중복 실행 방지를 확인한다.
 - 가짜 시계에서 tick은 마지막 tick + 주기 시점에 온다. "15분 뒤" 같은 검사는 다음 tick이 지나도록 여유(+30초)를 둔다. 정렬 기대값은 동점 처리 규칙까지 맞춘다.
 - 테스트가 실패하면 원인(코드 버그인지 테스트 기대값 문제인지)을 먼저 설명한다. 기존 동작을 바꾸는 수정은 사용자에게 물어본 뒤 한다.
 
@@ -198,6 +208,7 @@ chrome.alarms.create('cleanup', { when: Date.now() + 1000, periodInMinutes: 1440
   - 한 파일에 두 단계 변경이 섞였으면, 앞 단계 부분만 남긴 버전으로 먼저 커밋하고 원본을 복원해 다음 커밋을 만든다. 각 커밋에서 테스트가 통과하는지 확인한다.
   - push 때 나오는 `git-credential-manager ... C:Program` 경고는 자격 증명 저장 실패일 뿐 push는 된다.
 - **미리보기 확인:** `file://`은 Playwright에서 막힌다. 스크래치패드의 작은 Node 정적 서버로 띄운다(루트 경로는 `path.resolve`로 정규화). 팝업은 확장 API가 없으면 로컬 상태로 동작하므로 `mergeState({...})`로 데이터를 넣어 확인할 수 있다.
+- **SKILL.md 갱신(사용자 요청, 2026-12-05부터):** 기능 수정·추가를 마칠 때마다 이 SKILL.md의 진행 상황·파일 책임·설계 결정·테스트·함정 중 해당 부분을 같이 갱신한다.
 
 ## 9. 사용자에게 아직 확인할 것
 

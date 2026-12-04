@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Web-agotchi</title>
+    <link rel="stylesheet" href="popup.css">
+    <script src="popup.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <!-- Manifest icon paths are omitted until raster icon assets are available. -->
+          <span class="brand-mark" aria-hidden="true"><i></i></span>
+          <div>
+            <p class="eyebrow">MY WEB PET</p>
+            <h1>web-agotchi</h1>
+          </div>
+        </div>
+        <div class="header-actions">
+          <div class="weather-badge" id="weather-badge" aria-live="polite">
+            <span aria-hidden="true">☁</span>
+            <span id="weather-label">정보 없음</span>
+          </div>
+          <button class="icon-button" id="open-settings" type="button" aria-label="설정 열기" title="설정">⚙</button>
+        </div>
+      </header>
+
+      <main>
+        <section id="main-view">
+          <nav class="tabs" role="tablist" aria-label="주요 화면">
+            <button class="tab-button is-active" id="tab-status" type="button" role="tab" aria-selected="true" aria-controls="panel-status" data-tab="status">상태</button>
+            <button class="tab-button" id="tab-recommend" type="button" role="tab" aria-selected="false" aria-controls="panel-recommend" data-tab="recommend">추천</button>
+            <button class="tab-button" id="tab-report" type="button" role="tab" aria-selected="false" aria-controls="panel-report" data-tab="report">리포트</button>
+          </nav>
+
+          <div class="tab-panels">
+            <section class="tab-panel" id="panel-status" role="tabpanel" aria-labelledby="tab-status" data-panel="status">
+              <div class="pet-card lcd-card">
+                <div class="pet-art" aria-hidden="true">
+                  <span class="pet-ear pet-ear-left"></span>
+                  <span class="pet-ear pet-ear-right"></span>
+                  <span class="pet-eye pet-eye-left"></span>
+                  <span class="pet-eye pet-eye-right"></span>
+                  <span class="pet-cheek pet-cheek-left"></span>
+                  <span class="pet-cheek pet-cheek-right"></span>
+                  <span class="pet-mouth"></span>
+                </div>
+                <div class="pet-summary">
+                  <span class="status-tag" id="pet-form">신비한 알</span>
+                  <h2>Lv.<span id="pet-level">0</span> <span class="pet-name">아기 Webby</span></h2>
+                  <p class="muted">웹을 탐험하며 함께 자라요!</p>
+                  <div class="meter-label"><span>EXP</span><span id="exp-label">0 / 10</span></div>
+                  <div class="meter"><span id="exp-meter" style="width: 0%"></span></div>
+                </div>
+              </div>
+
+              <div class="stats-grid">
+                <article class="lcd-card stat-card">
+                  <div class="stat-heading"><span>요즘 성향</span><span class="stat-icon">◈</span></div>
+                  <p class="stat-value" id="trait-label">균형 탐험가</p>
+                  <div class="split-meter" aria-label="지능과 흥미 비율">
+                    <span id="intelligence-meter"></span><span id="interest-meter"></span>
+                  </div>
+                  <div class="split-labels"><span>지능 <b id="intelligence-label">50%</b></span><span>흥미 <b id="interest-label">50%</b></span></div>
+                </article>
+                <article class="lcd-card stat-card fullness-card">
+                  <div class="stat-heading"><span>포만감</span><span class="stat-icon">♥</span></div>
+                  <p class="stat-value"><span id="fullness-label">100</span><small>%</small></p>
+                  <div class="meter fullness-meter"><span id="fullness-meter" style="width: 100%"></span></div>
+                  <p class="micro-copy" id="fullness-message">배가 든든하다냥!</p>
+                </article>
+              </div>
+
+              <div class="action-row">
+                <button class="pixel-button button-feed" id="feed-button" type="button">🍙 간식주기</button>
+                <button class="pixel-button button-explore" id="explore-button" type="button">🔍 사이트탐색</button>
+              </div>
+              <button class="reset-link" id="open-reset" type="button">🔄 다마고치 초기화</button>
+            </section>
+
+            <section class="tab-panel" id="panel-recommend" role="tabpanel" aria-labelledby="tab-recommend" data-panel="recommend" hidden>
+              <div class="section-heading">
+                <div><p class="eyebrow">CURATED FOR YOU</p><h2>오늘의 추천</h2></div>
+                <span class="heading-sparkle" aria-hidden="true">✦</span>
+              </div>
+              <div class="reason-card lcd-card">
+                <span class="reason-icon" aria-hidden="true">✧</span>
+                <p id="recommendation-basis">사이트를 둘러보면 취향에 맞는 추천을 준비할게요.</p>
+              </div>
+              <div class="empty-state lcd-card" id="recommendation-empty">
+                <span class="empty-illustration" aria-hidden="true">⌕</span>
+                <h3>아직 추천이 없어요</h3>
+                <p>조금 더 웹을 탐험하면<br>새로운 사이트를 물어올게요!</p>
+              </div>
+              <div class="recommendation-list" id="recommendation-list"></div>
+              <p class="feedback-message" id="recommendation-message" role="status"></p>
+              <button class="pixel-button button-explore full-button" id="refresh-recommendations" type="button">🔍 사이트탐색</button>
+            </section>
+
+            <section class="tab-panel" id="panel-report" role="tabpanel" aria-labelledby="tab-report" data-panel="report" hidden>
+              <div class="section-heading">
+                <div><p class="eyebrow">YOUR WEB DAY</p><h2>오늘의 리포트</h2></div>
+                <span class="heading-sparkle" aria-hidden="true">▦</span>
+              </div>
+              <div class="report-summary lcd-card">
+                <span class="report-icon" aria-hidden="true">◷</span>
+                <div><p class="eyebrow">오늘 웹서핑</p><strong id="total-dwell">0분</strong><p id="top-site">아직 오늘의 기록이 없어요</p></div>
+              </div>
+              <div class="report-block lcd-card">
+                <div class="block-title"><h3>카테고리</h3><span>체류 비율</span></div>
+                <div class="category-meter" id="category-meter" aria-label="카테고리별 체류 비율">
+                  <span class="category-study"></span><span class="category-watch"></span><span class="category-trend"></span><span class="category-community"></span><span class="category-etc"></span>
+                </div>
+                <div class="legend">
+                  <span><i class="legend-study"></i>공부</span><span><i class="legend-watch"></i>시청</span><span><i class="legend-trend"></i>트렌드</span><span><i class="legend-community"></i>커뮤니티</span><span><i class="legend-etc"></i>기타</span>
+                </div>
+              </div>
+              <div class="report-columns">
+                <div class="report-block lcd-card"><div class="block-title"><h3>사이트</h3><span>TOP 5</span></div><ol class="compact-list" id="top-sites"><li class="list-empty">기록이 없어요</li></ol></div>
+                <div class="report-block lcd-card"><div class="block-title"><h3>검색어</h3><span>TOP 5</span></div><ol class="compact-list" id="top-searches"><li class="list-empty">검색이 없어요</li></ol></div>
+              </div>
+              <button class="pixel-button summary-button" id="play-summary" type="button">🐾 오늘 요약 듣기</button>
+            </section>
+          </div>
+        </section>
+
+        <section class="settings-view" id="settings-view" aria-labelledby="settings-title" hidden>
+          <div class="settings-heading">
+            <button class="back-button" id="close-settings" type="button" aria-label="설정 닫기">← 돌아가기</button>
+            <h2 id="settings-title">환경 설정</h2>
+          </div>
+          <div class="settings-content">
+            <fieldset class="settings-group">
+              <legend>페이지 펫</legend>
+              <label class="setting-row" for="setting-pet-visible"><span>페이지에 펫 표시</span><input id="setting-pet-visible" data-setting="petVisible" type="checkbox"></label>
+              <label class="setting-row select-row" for="setting-corner"><span>펫 위치</span><select id="setting-corner" data-setting="petCorner"><option value="bottom-right">우하단</option><option value="bottom-left">좌하단</option><option value="top-right">우상단</option><option value="top-left">좌상단</option></select></label>
+              <div class="setting-column">
+                <label for="hidden-domain-input">숨길 사이트</label>
+                <div class="domain-entry"><input id="hidden-domain-input" type="text" placeholder="예: example.com" autocomplete="off"><button id="add-domain" type="button" aria-label="사이트 추가">+</button></div>
+                <ul class="domain-list" id="hidden-domain-list"></ul>
+              </div>
+            </fieldset>
+
+            <fieldset class="settings-group">
+              <legend>말풍선</legend>
+              <label class="setting-row select-row" for="setting-bubble-interval"><span>최소 간격</span><select id="setting-bubble-interval" data-setting="bubbleIntervalMin"><option value="5">5분</option><option value="10">10분</option><option value="30">30분</option><option value="60">60분</option></select></label>
+              <label class="setting-row" for="setting-quiet-mode"><span>조용히 모드</span><input id="setting-quiet-mode" data-setting="quietMode" type="checkbox"></label>
+            </fieldset>
+
+            <fieldset class="settings-group">
+              <legend>일반</legend>
+              <label class="setting-row select-row" for="setting-city"><span>도시</span><select id="setting-city" data-setting="city">
+                <option value="Seoul">서울</option><option value="Busan">부산</option><option value="Incheon">인천</option><option value="Daegu">대구</option><option value="Daejeon">대전</option><option value="Gwangju">광주</option><option value="Ulsan">울산</option><option value="Suwon">수원</option><option value="Jeju">제주</option>
+              </select></label>
+              <label class="setting-row" for="setting-fast-mode"><span>Fast Mode <small>시연용 빠른 성장</small></span><input id="setting-fast-mode" data-setting="fastMode" type="checkbox"></label>
+              <label class="setting-row select-row" id="weather-override-row" for="setting-weather-override" hidden><span>날씨 강제 전환</span><select id="setting-weather-override" data-setting="weatherOverride"><option value="auto">자동</option><option value="clear">맑음</option><option value="rain">비</option></select></label>
+            </fieldset>
+            <p class="settings-note">설정은 이 브라우저에 저장됩니다.</p>
+          </div>
+        </section>
+      </main>
+
+      <p class="app-message" id="app-message" role="status" aria-live="polite"></p>
+    </div>
+
+    <dialog class="confirm-dialog" id="reset-dialog" aria-labelledby="reset-title">
+      <div class="dialog-art" aria-hidden="true">🥚</div>
+      <p class="eyebrow">START OVER?</p>
+      <h2 id="reset-title">다마고치를 초기화할까요?</h2>
+      <p>모든 기록이 사라지고<br>알부터 다시 시작해요.</p>
+      <div class="dialog-actions">
+        <button class="pixel-button button-muted" id="cancel-reset" type="button">취소</button>
+        <button class="pixel-button button-danger" id="confirm-reset" type="button">초기화</button>
+      </div>
+    </dialog>
+  </body>
+</html>

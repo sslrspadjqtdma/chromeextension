@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Web-agotchi",
+  "version": "1.0.0",
+  "description": "웹서핑으로 키우는 픽셀 펫",
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "idle",
+    "alarms",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://api.openweathermap.org/*",
+    "https://ko.wikipedia.org/*",
+    "https://api.adviceslip.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["sprites.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

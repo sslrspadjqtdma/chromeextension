@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Web-agotchi</title>
     <link rel="stylesheet" href="popup.css">
+    <script src="sprites.js" defer></script>
     <script src="popup.js" defer></script>
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
         <div class="brand">
-          <!-- Manifest icon paths are omitted until raster icon assets are available. -->
-          <span class="brand-mark" aria-hidden="true"><i></i></span>
+          <img class="brand-icon" src="images/icon48.png" width="30" height="30" alt="">
           <div>
             <p class="eyebrow">MY WEB PET</p>
             <h1>web-agotchi</h1>
@@ -38,18 +38,10 @@
           <div class="tab-panels">
             <section class="tab-panel" id="panel-status" role="tabpanel" aria-labelledby="tab-status" data-panel="status">
               <div class="pet-card lcd-card">
-                <div class="pet-art" aria-hidden="true">
-                  <span class="pet-ear pet-ear-left"></span>
-                  <span class="pet-ear pet-ear-right"></span>
-                  <span class="pet-eye pet-eye-left"></span>
-                  <span class="pet-eye pet-eye-right"></span>
-                  <span class="pet-cheek pet-cheek-left"></span>
-                  <span class="pet-cheek pet-cheek-right"></span>
-                  <span class="pet-mouth"></span>
-                </div>
+                <div class="pet-art" id="pet-art"></div>
                 <div class="pet-summary">
-                  <span class="status-tag" id="pet-form">신비한 알</span>
-                  <h2>Lv.<span id="pet-level">0</span> <span class="pet-name">아기 Webby</span></h2>
+                  <span class="status-tag" id="pet-stage">부화 전</span>
+                  <h2>Lv.<span id="pet-level">0</span> <span class="pet-name" id="pet-name">신비한 알</span></h2>
                   <p class="muted">웹을 탐험하며 함께 자라요!</p>
                   <div class="meter-label"><span>EXP</span><span id="exp-label">0 / 10</span></div>
                   <div class="meter"><span id="exp-meter" style="width: 0%"></span></div>
@@ -59,7 +51,7 @@
               <div class="stats-grid">
                 <article class="lcd-card stat-card">
                   <div class="stat-heading"><span>요즘 성향</span><span class="stat-icon">◈</span></div>
-                  <p class="stat-value" id="trait-label">균형 탐험가</p>
+                  <p class="stat-value" id="trait-label">아직 몰라요</p>
                   <div class="split-meter" aria-label="지능과 흥미 비율">
                     <span id="intelligence-meter"></span><span id="interest-meter"></span>
                   </div>

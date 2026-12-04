@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Web-agotchi 스프라이트 미리보기</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: "Courier New", "Malgun Gothic", monospace;
+        color: #233d34;
+        background: #e7eedc;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        max-width: 1480px;
+        margin: 0 auto;
+        padding: 28px;
+      }
+
+      h1 {
+        margin: 0;
+        color: #284a3d;
+        font-size: 24px;
+      }
+
+      h2 {
+        margin: 26px 0 10px;
+        font-size: 16px;
+      }
+
+      .intro {
+        margin: 9px 0 0;
+        color: #647a6a;
+        font-size: 13px;
+      }
+
+      .sprite-grid {
+        display: grid;
+        grid-template-columns: repeat(8, minmax(130px, 1fr));
+        gap: 10px;
+      }
+
+      .sprite-card {
+        display: grid;
+        grid-template-rows: 110px auto;
+        justify-items: center;
+        gap: 6px;
+        padding: 10px 6px;
+        background: #faf3e3;
+        border: 1px solid #bdcdb4;
+        border-radius: 6px;
+        text-align: center;
+      }
+
+      .sprite-card .art {
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        /* 체크무늬로 투명 영역과 캔버스 경계를 확인한다 */
+        background:
+          linear-gradient(45deg, #efe6d2 25%, transparent 25%, transparent 75%, #efe6d2 75%),
+          linear-gradient(45deg, #efe6d2 25%, transparent 25%, transparent 75%, #efe6d2 75%);
+        background-position: 0 0, 5px 5px;
+        background-size: 10px 10px;
+        outline: 1px dashed #c9bfa6;
+        align-self: end;
+      }
+
+      .sprite-card svg {
+        display: block;
+      }
+
+      .sprite-name {
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .sprite-state {
+        color: #6a7e70;
+        font-size: 10px;
+      }
+
+      .error {
+        padding: 12px;
+        color: #8a1f11;
+        background: #ffe3dc;
+        border: 1px solid #e0a092;
+      }
+
+      @media (max-width: 1100px) {
+        .sprite-grid {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Web-agotchi 스프라이트 미리보기</h1>
+      <p class="intro">형태 6종 × 표정 4종 × 맑음/비 · 총 48칸. 펫 한 장 = 80px(16×16, 5배), 비 오는 날은 20×20 캔버스(100px). 점선은 SVG 캔버스 경계.</p>
+      <div id="sections"></div>
+    </main>
+    <script src="sprites.js"></script>
+    <script>
+      const { forms, expressionNames, formLabels, expressionLabels } = self.SPRITES;
+      const sections = document.getElementById("sections");
+
+      try {
+        for (const form of forms) {
+          const heading = document.createElement("h2");
+          heading.textContent = `${formLabels[form]} (${form})${form === "cheerleader" ? " · P1, 그림만" : ""}`;
+          const grid = document.createElement("div");
+          grid.className = "sprite-grid";
+
+          for (const expression of expressionNames) {
+            for (const rain of [false, true]) {
+              const card = document.createElement("article");
+              card.className = "sprite-card";
+
+              const art = document.createElement("div");
+              art.className = "art";
+              art.innerHTML = renderPet({ form, expression, rain, size: 80 });
+
+              const name = document.createElement("span");
+              name.className = "sprite-name";
+              name.textContent = formLabels[form];
+
+              const state = document.createElement("span");
+              state.className = "sprite-state";
+              state.textContent = `${expression} ${expressionLabels[expression]} · ${rain ? "비" : "맑음"}`;
+
+              const caption = document.createElement("div");
+              caption.append(name, document.createElement("br"), state);
+              card.append(art, caption);
+              grid.append(card);
+            }
+          }
+          sections.append(heading, grid);
+        }
+      } catch (error) {
+        const box = document.createElement("p");
+        box.className = "error";
+        box.textContent = `스프라이트를 그리지 못했습니다: ${error.message}`;
+        sections.append(box);
+        throw error;
+      }
+    </script>
+  </body>
+</html>

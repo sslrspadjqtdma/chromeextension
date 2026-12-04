@@ -22,18 +22,16 @@ const DEFAULT_STATE = {
   recommendation: { generatedAt: 0, basis: "", items: [] }
 };
 
-const formLabels = {
-  egg: "신비한 알",
-  baby: "아기 치즈냥",
-  developer: "방구석 개발자",
-  streamer: "방구석 스트리머",
-  explorer: "호기심 탐험가",
-  cheerleader: "열혈 응원단장"
-};
+// 펫 그림·이름·형태 판정은 sprites.js(self.SPRITES, self.renderPet)를 페이지 펫과 함께 쓴다.
+const { formLabels, resolvePetForm, isRainyWeather } = self.SPRITES;
+const stageLabels = { egg: "부화 전", baby: "성장 중" };
+const EXPRESSION_HOLD_MS = 3000;
 
 let state = structuredClone(DEFAULT_STATE);
 let usingExtensionApi = Boolean(globalThis.chrome?.runtime?.sendMessage && globalThis.chrome?.storage?.local);
 let messageTimer;
+let transientExpression = null;
+let expressionTimer;
 
 const byId = (id) => document.getElementById(id);
 
@@ -97,30 +95,58 @@ function getTodayData() {
 }
 
 function render() {
-  renderPet();
+  renderStatus();
   renderWeather();
   renderSettings();
   renderRecommendations();
   renderReport();
 }
 
-function renderPet() {
+function showExpression(expression) {
+  transientExpression = expression;
+  window.clearTimeout(expressionTimer);
+  expressionTimer = window.setTimeout(() => {
+    transientExpression = null;
+    renderStatus();
+  }, EXPRESSION_HOLD_MS);
+  renderStatus();
+}
+
+function renderPetArt(form, fullness) {
+  const expression = transientExpression || (fullness === 0 ? "sad" : "normal");
+  const rain = isRainyWeather(state.weather, state.settings);
+  const art = byId("pet-art");
+  try {
+    art.innerHTML = self.renderPet({ form, expression, rain, size: 64 });
+  } catch (error) {
+    art.textContent = "";
+    showMessage(`펫을 그리지 못했습니다: ${error.message}`, true);
+  }
+}
+
+function renderStatus() {
   const pet = state.pet;
-  const level = Number.isFinite(pet.level) ? Math.max(0, pet.level) : 0;
+  const level = Number.isFinite(pet.level) ? Math.max(0, Math.floor(pet.level)) : 0;
   const exp = Number.isFinite(pet.exp) ? Math.max(0, pet.exp) : 0;
   const fullness = Number.isFinite(pet.fullness) ? Math.max(0, Math.min(100, pet.fullness)) : 100;
   const levelExp = exp % 10;
-  const intelligence = getTraitPercent();
+  const traitPercent = getTraitPercent();
+  const intelligence = traitPercent ?? 50;
   const interest = 100 - intelligence;
+  const form = resolvePetForm(pet);
 
+  renderPetArt(form, fullness);
   byId("pet-level").textContent = String(level);
-  byId("pet-form").textContent = formLabels[pet.form] || formLabels.egg;
+  byId("pet-name").textContent = formLabels[form];
+  byId("pet-stage").textContent = stageLabels[form] || "진화";
   byId("exp-label").textContent = `${levelExp} / 10`;
   byId("exp-meter").style.width = `${levelExp * 10}%`;
   byId("fullness-label").textContent = String(fullness);
   byId("fullness-meter").style.width = `${fullness}%`;
   byId("fullness-message").textContent = fullness === 0 ? "배가 고프다냥..." : fullness <= 50 ? "간식이 필요하다냥!" : "배가 든든하다냥!";
-  byId("trait-label").textContent = intelligence === 50 ? "균형 탐험가" : intelligence > 50 ? "공부하는 탐험가" : "호기심 탐험가";
+  byId("trait-label").textContent = traitPercent === null
+    ? "아직 몰라요"
+    : intelligence === 50 ? "균형 탐험가" : intelligence > 50 ? "공부하는 탐험가" : "호기심 탐험가";
   byId("intelligence-label").textContent = `${intelligence}%`;
   byId("interest-label").textContent = `${interest}%`;
   byId("intelligence-meter").style.width = `${intelligence}%`;
@@ -145,7 +171,8 @@ function getTraitPercent() {
   }
 
   const total = studyMs + otherMs;
-  return total > 0 ? Math.round((studyMs / total) * 100) : 50;
+  // 기록이 없으면 null: 게이지는 50/50, 성향 이름은 "아직 몰라요"
+  return total > 0 ? Math.round((studyMs / total) * 100) : null;
 }
 
 function renderWeather() {
@@ -163,7 +190,7 @@ function renderWeather() {
     icon = "☀";
   } else if (weather.main && Number.isFinite(weather.temp)) {
     label = `${weather.city || "Seoul"} · ${Math.round(weather.temp)}°`;
-    icon = ["Rain", "Drizzle", "Thunderstorm"].includes(weather.main) ? "☂" : "☀";
+    icon = isRainyWeather(weather, settings) ? "☂" : "☀";
   }
 
   byId("weather-label").textContent = label;
@@ -304,6 +331,7 @@ async function saveSettings(patch) {
   };
   renderSettings();
   renderWeather();
+  renderStatus(); // 날씨 강제 전환 등으로 우산 여부가 바뀔 수 있다
 }
 
 async function updateHiddenDomains(domains) {
@@ -353,7 +381,7 @@ async function handleFeed() {
   try {
     const result = await requestBackground("FEED");
     if (result.pet) state.pet = { ...state.pet, ...result.pet };
-    renderPet();
+    showExpression("happy");
     showMessage("간식을 맛있게 먹었다냥! +15%");
   } catch (error) {
     showMessage(error.message || "간식을 주지 못했습니다.", true);

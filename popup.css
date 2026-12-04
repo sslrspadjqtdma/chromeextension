@@ -86,41 +86,11 @@ select:focus-visible {
   gap: 9px;
 }
 
-.brand-mark {
-  position: relative;
+.brand-icon {
+  display: block;
   width: 30px;
-  height: 34px;
-  background: #d9e8a7;
-  border: 3px solid #f3f5dc;
-  border-radius: 48% 48% 45% 45%;
-  box-shadow: 2px 3px 0 #152c25;
-}
-
-.brand-mark::before,
-.brand-mark::after {
-  position: absolute;
-  top: 10px;
-  width: 4px;
-  height: 5px;
-  content: "";
-  background: #294d43;
-}
-
-.brand-mark::before {
-  left: 6px;
-}
-
-.brand-mark::after {
-  right: 6px;
-}
-
-.brand-mark i {
-  position: absolute;
-  bottom: 6px;
-  left: 11px;
-  width: 4px;
-  height: 3px;
-  background: #e98269;
+  height: 30px;
+  image-rendering: pixelated;
 }
 
 .eyebrow {
@@ -267,7 +237,9 @@ main,
 }
 
 .pet-art {
-  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100px;
   height: 105px;
   flex: 0 0 100px;
@@ -281,95 +253,8 @@ main,
   border-radius: 4px;
 }
 
-.pet-art::before {
-  position: absolute;
-  right: 21px;
-  bottom: 15px;
-  left: 21px;
-  height: 52px;
-  content: "";
-  background: #f5d79a;
-  border: 3px solid #546b50;
-  border-radius: 48% 48% 42% 42%;
-  box-shadow: inset -5px -5px 0 rgba(198, 144, 82, .18);
-}
-
-.pet-art::after {
-  position: absolute;
-  bottom: 11px;
-  left: 37px;
-  width: 28px;
-  height: 8px;
-  content: "";
-  background: #e9bd7a;
-  border: 2px solid #546b50;
-  border-top: 0;
-  border-radius: 0 0 8px 8px;
-}
-
-.pet-ear {
-  position: absolute;
-  z-index: 1;
-  top: 29px;
-  width: 15px;
-  height: 21px;
-  background: #f5d79a;
-  border: 3px solid #546b50;
-  transform: rotate(38deg);
-}
-
-.pet-ear-left {
-  left: 26px;
-}
-
-.pet-ear-right {
-  right: 26px;
-  transform: rotate(-38deg);
-}
-
-.pet-eye {
-  position: absolute;
-  z-index: 2;
-  top: 58px;
-  width: 4px;
-  height: 7px;
-  background: #30483e;
-}
-
-.pet-eye-left {
-  left: 39px;
-}
-
-.pet-eye-right {
-  right: 39px;
-}
-
-.pet-cheek {
-  position: absolute;
-  z-index: 2;
-  top: 66px;
-  width: 7px;
-  height: 4px;
-  background: #e69377;
-  opacity: .8;
-}
-
-.pet-cheek-left {
-  left: 30px;
-}
-
-.pet-cheek-right {
-  right: 30px;
-}
-
-.pet-mouth {
-  position: absolute;
-  z-index: 2;
-  top: 67px;
-  left: 48px;
-  width: 5px;
-  height: 3px;
-  background: #8f594b;
+.pet-art svg {
+  display: block;
 }
 
 .pet-summary {

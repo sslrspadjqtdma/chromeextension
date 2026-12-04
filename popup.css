@@ -173,7 +173,9 @@ select:focus-visible {
 }
 
 .pattern-watch {
-  background: var(--dark);
+  background-color: var(--highlight);
+  background-image: radial-gradient(var(--ink) 1px, transparent 1.5px);
+  background-size: 4px 4px;
 }
 
 .pattern-trend {
@@ -185,7 +187,7 @@ select:focus-visible {
 }
 
 .pattern-etc {
-  background: var(--highlight);
+  background: transparent;
 }
 
 .swatch {
@@ -730,6 +732,13 @@ main,
   line-height: 18px;
 }
 
+.match-reason {
+  color: var(--dark);
+  font-family: var(--font-tiny);
+  font-size: 12px;
+  line-height: 14px;
+}
+
 .recommendation-reason {
   display: block;
   margin: 0;
@@ -804,9 +813,9 @@ main,
   min-width: 0;
 }
 
-/* 칸 사이에 ink 구분선. 0%인 칸은 popup.js가 숨긴다 */
+/* 칸 사이에 2px ink 구분선. 0%인 칸은 popup.js가 숨긴다 */
 .category-meter span:not([hidden]) ~ span:not([hidden]) {
-  border-left: 3px solid var(--ink);
+  border-left: 2px solid var(--ink);
 }
 
 .legend {
@@ -822,6 +831,10 @@ main,
 .legend span {
   display: inline-flex;
   align-items: center;
+}
+
+.legend span[hidden] {
+  display: none;
 }
 
 .compact-list {

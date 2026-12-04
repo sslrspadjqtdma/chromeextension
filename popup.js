@@ -404,6 +404,9 @@ function renderHiddenDomains() {
 
 function renderRecommendations() {
   const items = Array.isArray(state.recommendation?.items) ? state.recommendation.items : [];
+  const legacyMaxSimilarity = items.reduce((maximum, item) => (
+    Number.isFinite(item?.similarity) ? Math.max(maximum, item.similarity) : maximum
+  ), 0);
   const list = byId("recommendation-list");
   list.replaceChildren();
   byId("recommendation-empty").hidden = items.length > 0;
@@ -434,22 +437,36 @@ function renderRecommendations() {
     const source = document.createElement("span");
     source.className = "recommendation-badge";
     source.textContent = "큐레이션";
-    const percent = Number.isFinite(item.similarity) ? Math.max(0, Math.min(100, Math.round(item.similarity))) : 0;
+    const rawSimilarity = Number.isFinite(item.similarity) ? Math.max(0, Math.min(100, item.similarity)) : 0;
+    const percent = Number.isFinite(item.matchScore)
+      ? Math.max(0, Math.min(100, Math.round(item.matchScore)))
+      : legacyMaxSimilarity > 0 ? Math.round(rawSimilarity / legacyMaxSimilarity * 100) : 0;
     const similarityBar = document.createElement("span");
     similarityBar.className = "seg-bar similarity-bar";
     similarityBar.setAttribute("aria-hidden", "true");
     renderSegments(similarityBar, 10, Math.round(percent / 10));
     const similarity = document.createElement("span");
     similarity.className = "similarity-text";
-    similarity.textContent = `유사도 ${percent}%`;
+    similarity.textContent = item.matchLabel || (
+      percent >= 70 ? "잘 맞아!!" : percent >= 40 ? "어울려!!" : "새로운 도전!!"
+    );
     badges.append(source, similarityBar, similarity);
     const title = document.createElement("span");
     title.className = "recommendation-title";
     title.textContent = item.title;
+    const matchedFeatures = Array.isArray(item.matchedKeywords)
+      ? item.matchedKeywords.filter((keyword) => typeof keyword === "string").slice(0, 2)
+      : [];
+    if (item.matchedCategory === true || (!Array.isArray(item.matchedKeywords) && CATEGORY_LABELS[item.category])) {
+      matchedFeatures.push(CATEGORY_LABELS[item.category]);
+    }
+    const matchReason = document.createElement("span");
+    matchReason.className = "match-reason";
+    matchReason.textContent = matchedFeatures.join(" · ") || "새로운 분야";
     const reason = document.createElement("span");
     reason.className = "recommendation-reason";
     reason.textContent = `↳ 추천 사유: ${typeof item.reason === "string" ? item.reason : ""}`;
-    card.append(badges, title, reason);
+    card.append(badges, title, matchReason, reason);
     list.append(card);
   }
 }
@@ -521,13 +538,57 @@ function renderList(list, entries, emptyLabel) {
 }
 
 function renderCategoryMeter(categoryMs) {
-  const total = Report.CATEGORY_ORDER.reduce((sum, category) => sum + categoryMs[category], 0);
+  const minVisibleWidth = 2;
+  const amounts = Report.CATEGORY_ORDER.map((category) => {
+    const value = Number(categoryMs[category]);
+    return Number.isFinite(value) ? Math.max(0, value) : 0;
+  });
+  const total = amounts.reduce((sum, amount) => sum + amount, 0);
   const meter = byId("category-meter");
+  const legend = meter.nextElementSibling;
+  const visibleIndexes = amounts
+    .map((amount, index) => amount > 0 ? index : -1)
+    .filter((index) => index >= 0);
+  const widths = new Array(amounts.length).fill(0);
+  let remainingWidth = 100;
+  let remainingAmount = total;
+  let remainingIndexes = [...visibleIndexes];
+
+  while (remainingIndexes.length > 0) {
+    const belowMinimum = remainingIndexes.filter((index) => (
+      (amounts[index] / remainingAmount) * remainingWidth < minVisibleWidth
+    ));
+    if (belowMinimum.length === 0) {
+      for (const index of remainingIndexes) {
+        widths[index] = (amounts[index] / remainingAmount) * remainingWidth;
+      }
+      break;
+    }
+    for (const index of belowMinimum) {
+      widths[index] = minVisibleWidth;
+      remainingWidth -= minVisibleWidth;
+      remainingAmount -= amounts[index];
+    }
+    remainingIndexes = remainingIndexes.filter((index) => !belowMinimum.includes(index));
+  }
+
   Report.CATEGORY_ORDER.forEach((category, index) => {
-    const percent = total > 0 ? (categoryMs[category] / total) * 100 : 0;
-    meter.children[index].style.width = `${percent}%`;
-    meter.children[index].hidden = percent === 0; // 0% 칸은 구분선도 그리지 않는다
-    meter.children[index].title = `${CATEGORY_LABELS[category]} ${Math.round(percent)}% · ${Report.formatDuration(categoryMs[category])}`;
+    const amount = amounts[index];
+    const percent = total > 0 ? (amount / total) * 100 : 0;
+    const segment = meter.children[index];
+    segment.style.width = `${widths[index]}%`;
+    segment.style.flex = `0 0 ${widths[index]}%`;
+    segment.hidden = amount === 0;
+    segment.title = `${CATEGORY_LABELS[category]} ${Math.round(percent)}% · ${Report.formatDuration(amount)}`;
+
+    const legendItem = legend.children[index];
+    legendItem.hidden = amount === 0;
+    const swatch = legendItem.querySelector(".swatch");
+    const displayedPercent = amount > 0 ? Math.max(1, Math.round(percent)) : 0;
+    legendItem.replaceChildren(
+      swatch,
+      document.createTextNode(`${CATEGORY_LABELS[category]} ${displayedPercent}%`)
+    );
   });
 }
 

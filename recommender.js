@@ -128,6 +128,33 @@ function siteWeights(site) {
   return weights;
 }
 
+function bestPossibleSiteWeights(profile) {
+  const preferredCategory = CATEGORY_NAMES.reduce((best, category) => (
+    positiveNumber(profile.categoryRatios?.[category]) > positiveNumber(profile.categoryRatios?.[best])
+      ? category
+      : best
+  ), CATEGORY_NAMES[0]);
+  const weights = { [`category:${preferredCategory}`]: 1 };
+  for (const { keyword } of profile.topKeywords ?? []) {
+    weights[`keyword:${keyword}`] = 1;
+  }
+  return weights;
+}
+
+function matchLevelForScore(score) {
+  if (score >= 70) return "잘 맞아!!";
+  if (score >= 40) return "어울려!!";
+  return "새로운 도전!!";
+}
+
+function matchedKeywords(profile, site) {
+  const siteFeatures = siteWeights(site);
+  return (profile.topKeywords ?? [])
+    .filter(({ keyword }) => siteFeatures[`keyword:${keyword}`] > 0)
+    .slice(0, 2)
+    .map(({ keyword }) => keyword);
+}
+
 function wasVisited(siteUrl, visitedDomains) {
   const hostname = new URL(siteUrl).hostname.toLowerCase().replace(/^www\./, "");
   return visitedDomains.some((visited) => {
@@ -146,14 +173,26 @@ function generateRecommendations({ daily, curatedSites, names = {}, stopwords = 
 
   const visitedDomains = Object.keys(profile.domains);
   const profileFeatures = buildProfileWeights(profile);
+  const bestPossibleScore = weightedJaccard(profileFeatures, bestPossibleSiteWeights(profile));
   const items = (Array.isArray(curatedSites) ? curatedSites : [])
     .filter((site) => site && typeof site.url === "string" && typeof site.title === "string"
       && CATEGORY_NAMES.includes(site.category) && Array.isArray(site.tags))
     .filter((site) => !wasVisited(site.url, visitedDomains))
-    .map((site) => ({
-      ...site,
-      similarity: Math.round(weightedJaccard(profileFeatures, siteWeights(site)) * 100)
-    }))
+    .map((site) => {
+      const score = weightedJaccard(profileFeatures, siteWeights(site));
+      const similarity = Math.round(score * 100);
+      const matchScore = bestPossibleScore > 0
+        ? Math.max(0, Math.min(100, Math.round((score / bestPossibleScore) * 100)))
+        : 0;
+      return {
+        ...site,
+        similarity,
+        matchScore,
+        matchLabel: matchLevelForScore(matchScore),
+        matchedKeywords: matchedKeywords(profile, site),
+        matchedCategory: positiveNumber(profile.categoryRatios?.[site.category]) > 0
+      };
+    })
     .sort((left, right) => right.similarity - left.similarity || left.title.localeCompare(right.title))
     .slice(0, 3);
 
@@ -185,5 +224,6 @@ export {
   buildInterestProfile,
   extractTitleKeywords,
   generateRecommendations,
+  matchLevelForScore,
   weightedJaccard
 };

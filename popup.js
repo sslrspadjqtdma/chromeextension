@@ -24,6 +24,11 @@ const DEFAULT_STATE = {
 
 // 펫 그림·이름·형태 판정은 sprites.js(self.SPRITES, self.renderPet)를 페이지 펫과 함께 쓴다.
 const { formLabels, resolvePetForm, isRainyWeather } = self.SPRITES;
+// 리포트 집계·시간 표시·사이트 이름·요약 문장은 report.js(self.WebagotchiReport)를 background와 함께 쓴다.
+const Report = self.WebagotchiReport;
+const CATEGORY_LABELS = { study: "공부", watch: "시청", trend: "트렌드", community: "커뮤니티", etc: "기타" };
+let siteNames = {}; // data/categories.json의 names
+let knownDomains = null; // 도메인 사전(서브도메인 기록 합치기용). 읽기 전에는 합치지 않는다
 const stageLabels = { egg: "부화 전", baby: "성장 중" };
 const EXPRESSION_HOLD_MS = 3000;
 const HATCH_VISITS_NEEDED = 3; // background.js와 같은 값(PRD FR-9)
@@ -364,19 +369,50 @@ function renderRecommendations() {
   }
 }
 
+// 리포트 탭(PRD FR-21): 오늘의 한 줄, 카테고리 비율, 사이트 Top 5(체류 시간 순), 검색어 Top 5
 function renderReport() {
-  const today = getTodayData();
-  const sites = today.sites && typeof today.sites === "object" ? Object.entries(today.sites) : [];
-  const searches = today.searches && typeof today.searches === "object" ? Object.entries(today.searches) : [];
-  const sortedSites = sites.sort((a, b) => (Number(b[1]?.dwellMs) || 0) - (Number(a[1]?.dwellMs) || 0));
-  const sortedSearches = searches.sort((a, b) => (Number(b[1]) || 0) - (Number(a[1]) || 0));
-  const totalDwell = sites.reduce((sum, [, site]) => sum + (Number(site?.dwellMs) || 0), 0);
+  const { sites, searches, categoryMs, totalDwellMs } = Report.aggregateDay(getTodayData(), { knownDomains });
+  const hasRecord = sites.length > 0 || searches.length > 0;
+  byId("report-empty").hidden = hasRecord;
+  byId("report-details").hidden = !hasRecord;
 
-  byId("total-dwell").textContent = formatDuration(totalDwell);
-  byId("top-site").textContent = sortedSites.length ? `가장 오래 머문 곳 ${sortedSites[0][0]}` : "아직 오늘의 기록이 없어요";
-  renderList(byId("top-sites"), sortedSites.slice(0, 5).map(([domain, site]) => `${domain} · ${Number(site?.count) || 0}회`), "기록이 없어요");
-  renderList(byId("top-searches"), sortedSearches.slice(0, 5).map(([term, count]) => `${term} · ${Number(count) || 0}회`), "검색이 없어요");
-  renderCategoryMeter(sites);
+  // 일일 요약과 같은 기준: 체류 시간 1위(sites는 체류 시간 순)
+  const longest = sites[0];
+  byId("report-headline").textContent = hasRecord
+    ? `오늘 웹서핑 ${Report.formatDuration(totalDwellMs)}${longest ? ` · 가장 오래 머문 곳 ${Report.displayName(longest.domain, siteNames)}` : ""}`
+    : "아직 오늘의 기록이 없어. 크앙!!";
+
+  renderSiteList(sites.slice(0, 5));
+  renderList(byId("top-searches"), searches.slice(0, 5).map(({ term, count }) => `${term} · ${count}회`), "검색이 없어요");
+  renderCategoryMeter(categoryMs);
+}
+
+function renderSiteList(sites) {
+  const list = byId("top-sites");
+  list.replaceChildren();
+  if (sites.length === 0) {
+    const item = document.createElement("li");
+    item.className = "list-empty";
+    item.textContent = "기록이 없어요";
+    list.append(item);
+    return;
+  }
+  for (const site of sites) {
+    const item = document.createElement("li");
+    item.className = "site-row";
+    const name = document.createElement("span");
+    name.className = "site-name";
+    name.textContent = Report.displayName(site.domain, siteNames);
+    name.title = site.domain;
+    const meta = document.createElement("span");
+    meta.className = "site-meta";
+    meta.textContent = `${site.count}회 · ${Report.formatDuration(site.dwellMs)}`;
+    const badge = document.createElement("span");
+    badge.className = `category-badge badge-${site.category}`;
+    badge.textContent = CATEGORY_LABELS[site.category];
+    item.append(name, meta, badge);
+    list.append(item);
+  }
 }
 
 function renderList(list, entries, emptyLabel) {
@@ -396,24 +432,52 @@ function renderList(list, entries, emptyLabel) {
   }
 }
 
-function renderCategoryMeter(sites) {
-  const categories = ["study", "watch", "trend", "community", "etc"];
-  const totals = Object.fromEntries(categories.map((category) => [category, 0]));
-  for (const [, site] of sites) {
-    const category = categories.includes(site?.category) ? site.category : "etc";
-    totals[category] += Number(site?.dwellMs) || 0;
-  }
-  const total = Object.values(totals).reduce((sum, value) => sum + value, 0);
+function renderCategoryMeter(categoryMs) {
+  const total = Report.CATEGORY_ORDER.reduce((sum, category) => sum + categoryMs[category], 0);
   const meter = byId("category-meter");
-  categories.forEach((category, index) => {
-    meter.children[index].style.width = total > 0 ? `${(totals[category] / total) * 100}%` : "0%";
+  Report.CATEGORY_ORDER.forEach((category, index) => {
+    const percent = total > 0 ? (categoryMs[category] / total) * 100 : 0;
+    meter.children[index].style.width = `${percent}%`;
+    meter.children[index].title = `${CATEGORY_LABELS[category]} ${Math.round(percent)}% · ${Report.formatDuration(categoryMs[category])}`;
   });
 }
 
-function formatDuration(milliseconds) {
-  const minutes = Math.floor(milliseconds / 60000);
-  if (minutes < 60) return `${minutes}분`;
-  return `${Math.floor(minutes / 60)}시간 ${minutes % 60}분`;
+// 리포트 탭을 열 때: 현재 탭의 미정산 시간을 먼저 반영한 뒤 그린다(storage.onChanged로 다시 그려짐)
+async function openReportTab() {
+  if (usingExtensionApi) {
+    try {
+      await requestBackground("SETTLE_NOW");
+    } catch (error) {
+      showMessage(error.message || "체류 시간을 정산하지 못했습니다.", true);
+    }
+  }
+  renderReport();
+}
+
+// [오늘 요약 듣기]: 활성 탭 펫 말풍선으로. 펫이 없는 페이지면 팝업 안에 표시
+async function playSummary() {
+  const output = byId("summary-output");
+  output.hidden = true;
+  try {
+    const result = await requestBackground("PLAY_SUMMARY");
+    if (result.shown) {
+      showMessage("펫이 말풍선으로 알려 줬어요.");
+    } else {
+      output.textContent = result.text;
+      output.hidden = false;
+    }
+  } catch (error) {
+    showMessage(error.message || "요약을 만들지 못했습니다.", true);
+  }
+}
+
+async function loadSiteNames() {
+  try {
+    ({ names: siteNames, knownDomains } = await Report.loadReportData());
+    renderReport();
+  } catch (error) {
+    showMessage(error.message || "사이트 이름을 읽지 못했습니다.", true); // 이름 없이 도메인으로 표시
+  }
 }
 
 async function saveSettings(patch) {
@@ -524,6 +588,7 @@ async function resetPet() {
 async function initialize() {
   buildCityControls();
   render();
+  loadSiteNames();
   if (usingExtensionApi) {
     // 팝업을 열 때 현재 탭의 미정산 체류 시간을 먼저 반영한다(PRD FR-1)
     try {
@@ -553,7 +618,10 @@ async function initialize() {
 }
 
 document.querySelectorAll(".tab-button").forEach((button) => {
-  button.addEventListener("click", () => setActiveTab(button.dataset.tab));
+  button.addEventListener("click", () => {
+    setActiveTab(button.dataset.tab);
+    if (button.dataset.tab === "report") openReportTab();
+  });
 });
 
 byId("open-settings").addEventListener("click", openSettings);
@@ -564,9 +632,7 @@ byId("refresh-recommendations").addEventListener("click", exploreSites);
 byId("open-reset").addEventListener("click", () => byId("reset-dialog").showModal());
 byId("cancel-reset").addEventListener("click", () => byId("reset-dialog").close());
 byId("confirm-reset").addEventListener("click", resetPet);
-byId("play-summary").addEventListener("click", () => {
-  showMessage("요약 기능은 아직 연결되지 않았습니다.", true);
-});
+byId("play-summary").addEventListener("click", playSummary);
 
 document.querySelectorAll("[data-setting]").forEach((control) => {
   control.addEventListener("change", async () => {

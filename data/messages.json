@@ -1,0 +1,29 @@
+{
+  "_comment": "펫 대사 템플릿 (PRD 4.10 말투 규칙). {이름}은 report.js가 채운다. 일일 요약만 60자·두 문장까지 허용.",
+  "summary": {
+    "dayLabels": {
+      "today": "오늘은",
+      "yesterday": "어제는",
+      "other": "{month}월 {date}일에는"
+    },
+    "withSearch": "{day} {site}에서 {duration} {verb}!! '{keyword}'{particle} {count}번이나 검색했어, 크앙!!",
+    "withSearchOnce": "{day} {site}에서 {duration} {verb}!! '{keyword}'{particle} 검색했네, 크앙!!",
+    "withoutSearch": "{day} {site}에서 {duration} {verb}!! {comment}",
+    "withoutSearchFirst": "{day} {site}에서 {duration} {verb}, 크앙!!",
+    "verbs": {
+      "study": "공부했어",
+      "watch": "봤어",
+      "trend": "구경했어",
+      "community": "수다 떨었어",
+      "etc": "돌아다녔어"
+    },
+    "comments": {
+      "study": "대단한걸, 크앙!!",
+      "watch": "재밌었겠다, 크앙!!",
+      "trend": "좋은 거 찾았어?? 크앙!!",
+      "community": "재밌는 얘기 많았어?? 크앙!!",
+      "etc": "바빴구나, 크앙!!"
+    },
+    "empty": "아직 오늘의 기록이 없어. 크앙!!"
+  }
+}

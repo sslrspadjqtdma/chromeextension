@@ -97,7 +97,12 @@ export function createEnv({ start = new Date(2026, 11, 4, 10, 0, 0).getTime(), s
     tabs: {
       async query() { return [clone(env.tab)]; },
       async get() { return clone(env.tab); },
-      async sendMessage(tabId, message) { env.sentMessages.push({ tabId, ...message }); return { ok: true, shown: true }; },
+      // env.bubbleShown=false면 content script가 말풍선을 못 띄운 것(전체화면 등), "missing"이면 content script 없음
+      async sendMessage(tabId, message) {
+        env.sentMessages.push({ tabId, ...message });
+        if (env.bubbleShown === "missing") throw new Error("Could not establish connection. Receiving end does not exist.");
+        return { ok: true, shown: env.bubbleShown !== false };
+      },
       async create() {},
       onActivated: { addListener: (listener) => env.listeners.activated.push(listener) },
       onUpdated: {
@@ -209,9 +214,10 @@ export function createEnv({ start = new Date(2026, 11, 4, 10, 0, 0).getTime(), s
   };
 
   // 팝업처럼 background에 메시지를 보내고 응답을 받는다(FEED, SETTLE_NOW 등).
-  env.sendMessage = async (message) => {
+  // content script가 보내는 메시지(PAGE_READY)는 sender에 { tab }을 넣는다.
+  env.sendMessage = async (message, sender = {}) => {
     const response = await new Promise((resolve) => {
-      env.listeners.message.forEach((listener) => listener(message, {}, resolve));
+      env.listeners.message.forEach((listener) => listener(message, sender, resolve));
     });
     await flush();
     return response;

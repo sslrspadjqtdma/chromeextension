@@ -380,6 +380,9 @@
       view.weather = stored.weather ?? null;
       view.settings = stored.settings ?? null;
       render();
+      // 펫을 그린 뒤 알린다: 날짜가 바뀐 뒤 첫 페이지면 background가 어제 요약 말풍선을 보낸다(PRD FR-22)
+      chrome.runtime.sendMessage({ type: "PAGE_READY" })
+        .catch((error) => console.warn("[Web-agotchi] PAGE_READY를 보내지 못했습니다.", error));
     })
     .catch((error) => {
       console.error("[Web-agotchi] 저장된 펫 상태를 읽지 못했습니다.", error);

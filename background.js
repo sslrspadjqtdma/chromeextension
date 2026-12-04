@@ -1,7 +1,10 @@
 // sprites.js는 전역(self.SPRITES)에 비 판정 함수를 둔다. 팝업·페이지 펫과 같은 판정을 쓰기 위해 부수 효과로 불러온다.
 import "./sprites.js";
+// report.js는 전역(self.WebagotchiReport)에 summarize(dateKey)를 둔다. 팝업 리포트와 같은 문장을 쓰기 위해 공유한다.
+import "./report.js";
 
 const { isRainyWeather } = self.SPRITES;
+const { summarize, loadReportData, siteKey } = self.WebagotchiReport;
 
 const WEATHER_ALARM = "weather";
 const WEATHER_PERIOD_MIN = 30;
@@ -59,7 +62,8 @@ const DEFAULT_STATE = {
     counting: true,
     streakStartAt: 0,
     idleState: "active",
-    audible: false
+    audible: false,
+    recentSearches: {} // 검색어 → 마지막으로 집계한 시각. 5분 안 같은 검색어는 1회로 친다(지난 항목은 정리)
   }
 };
 
@@ -254,6 +258,49 @@ const HUNGER_THRESHOLD = 50;
 // 포만감은 lastFullnessCalcAt 기준 경과 시간으로 줄인다. 한 번에 반영하는 경과 시간은 tick 주기의 3배까지로 제한해,
 // 브라우저 시작 직후 onStartup보다 다른 이벤트가 먼저 처리되거나 절전으로 알람이 멈춘 경우 크게 줄지 않게 한다.
 const FULLNESS_MAX_GAP_TICKS = 3;
+const SEARCH_DEDUPE_MS = 5 * 60 * 1000;
+const SEARCH_TERM_MAX_LENGTH = 100;
+const CLEANUP_ALARM = "cleanup";
+const KEEP_DAYS = 7; // 오늘 포함 최근 7일만 보관(PRD 5.3)
+
+// 검색 결과 페이지(PRD FR-3): 호스트(www. 제거) → 검색어 파라미터. path가 있으면 그 경로일 때만
+const SEARCH_SITES = [
+  { hosts: ["google.com", "google.co.kr"], path: "/search", param: "q" },
+  { hosts: ["search.naver.com", "m.search.naver.com"], param: "query" },
+  { hosts: ["search.daum.net", "m.search.daum.net"], param: "q" },
+  { hosts: ["youtube.com", "m.youtube.com"], path: "/results", param: "search_query" },
+  { hosts: ["search.yahoo.com"], path: "/search", param: "p" },
+  { hosts: ["bing.com"], path: "/search", param: "q" }
+];
+
+// URL에서 검색어만 뽑는다(앞뒤 공백 제거, 영문 소문자). 검색 페이지가 아니면 "". 전체 URL은 저장하지 않는다.
+function extractSearchTerm(urlString) {
+  let url;
+  try {
+    url = new URL(urlString);
+  } catch {
+    return "";
+  }
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  const site = SEARCH_SITES.find((entry) => entry.hosts.includes(host) && (!entry.path || url.pathname === entry.path));
+  if (!site) return "";
+  const term = (url.searchParams.get(site.param) ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  return term.slice(0, SEARCH_TERM_MAX_LENGTH);
+}
+
+// 같은 검색어를 5분 안에 다시 검색하면(새로고침·필터 변경 포함) 1회로 친다.
+function recordSearch(daily, session, term, now) {
+  const recent = {};
+  for (const [key, at] of Object.entries(session.recentSearches ?? {})) {
+    if (Number.isFinite(at) && now - at < SEARCH_DEDUPE_MS) recent[key] = at;
+  }
+  if (!Object.hasOwn(recent, term)) {
+    const searches = dayRecord(daily, localDateKey(now)).searches;
+    searches[term] = (Number(searches[term]) || 0) + 1;
+    recent[term] = now;
+  }
+  session.recentSearches = recent;
+}
 // 이벤트 사이 정산 한 번에 더할 수 있는 최대 시간. tick(1분)이 보조 정산하므로 정상이라면 넘지 않는다.
 // 절전·알람 지연 등으로 이벤트가 끊겼을 때 시간이 과하게 쌓이는 것을 막는다.
 const MAX_SETTLE_MS = 15 * 60 * 1000;
@@ -351,12 +398,17 @@ function classifyTab(tab, domainData, settings) {
   const hidden = Array.isArray(settings?.hiddenDomains) ? settings.hiddenDomains : [];
   if (matchDomain(host, (candidate) => hidden.includes(candidate))) return excluded;
 
-  const matched = matchDomain(host, (candidate) => domainData.categories.has(candidate));
-  return { domain: host, category: matched ? domainData.categories.get(matched) : "etc" };
+  // 기록 키는 사이트 단위로 합친다: 사전 항목과 맞으면 그 항목(m.youtube.com → youtube.com), 없으면 등록 도메인(search.yahoo.com → yahoo.com)
+  const domain = siteKey(host, (candidate) => domainData.categories.has(candidate));
+  return { domain, category: domainData.categories.get(domain) ?? "etc" };
 }
 
 function normalizeSession(session) {
-  return { ...DEFAULT_STATE.session, ...(session && typeof session === "object" ? session : {}) };
+  const merged = { ...DEFAULT_STATE.session, ...(session && typeof session === "object" ? session : {}) };
+  if (!merged.recentSearches || typeof merged.recentSearches !== "object" || Array.isArray(merged.recentSearches)) {
+    merged.recentSearches = {};
+  }
+  return merged;
 }
 
 function normalizePet(pet) {
@@ -573,6 +625,12 @@ async function syncSession({ reason, idleState, navigatedTabId }) {
     }
   }
 
+  // 5-1. 검색어: 활성 탭의 URL 변경에서만 추출(유튜브 SPA 재검색 포함). 제외 대상이면 domain이 비어 기록하지 않는다
+  if (reason === "navigated" && navigatedTabId === tab?.id && domain) {
+    const term = extractSearchTerm(tab.url);
+    if (term) recordSearch(daily, session, term, now);
+  }
+
   // 6. 진화: 레벨 10의 배수를 처음 넘었으면 최근 7일 성향으로 한 번 판정
   const evolvedTo = maybeEvolve(pet, daily, now);
 
@@ -709,9 +767,97 @@ async function feedPet() {
   return { ok: true, pet };
 }
 
-async function handleMessage(message) {
+// ---------- 일일 요약·리포트 ----------
+
+async function sendSummaryBubble(tabId, text) {
+  try {
+    const response = await chrome.tabs.sendMessage(tabId, { type: "SHOW_BUBBLE", text });
+    return response?.shown === true;
+  } catch {
+    return false; // content script가 없는 페이지
+  }
+}
+
+/**
+ * 자동 일일 요약(PRD FR-22): 날짜가 바뀐 뒤 첫 페이지(PAGE_READY)에서 어제를 요약한다.
+ * - 활성 탭에서 보낸 PAGE_READY만 처리한다(말풍선은 현재 활성 탭에만).
+ * - 말풍선이 실제로 표시됐을 때만 lastSummaryDate를 오늘로 바꾼다(전체화면 등으로 못 띄우면 다음 페이지에서 다시).
+ * - 어제 기록이 없으면 요약 없이 lastSummaryDate만 바꾼다. 조용히 모드면 말풍선 대신 알림으로 보낸다.
+ */
+function deliverDailySummary(tab) {
+  if (!tab?.id || !tab.active || tab.incognito) return Promise.resolve({ ok: true, shown: false });
+  return enqueue(async () => {
+    const now = Date.now();
+    const todayKey = localDateKey(now);
+    const stored = await chrome.storage.local.get(["bubble", "settings"]);
+    const bubble = { ...DEFAULT_STATE.bubble, ...(stored.bubble || {}) };
+    if (bubble.lastSummaryDate === todayKey) return { ok: true, shown: false };
+
+    const markDone = (extra = {}) => chrome.storage.local.set({ bubble: { ...bubble, lastSummaryDate: todayKey, ...extra } });
+    const text = await summarize(localDateKey(now - DAY_MS));
+    if (!text) {
+      await markDone();
+      return { ok: true, shown: false };
+    }
+    if (stored.settings?.quietMode) {
+      await chrome.notifications.create("web-agotchi-summary", {
+        type: "basic",
+        iconUrl: chrome.runtime.getURL("images/icon128.png"),
+        title: "Web-agotchi",
+        message: text
+      });
+      await markDone();
+      return { ok: true, shown: false, notified: true };
+    }
+    const shown = await sendSummaryBubble(tab.id, text);
+    if (shown) await markDone({ lastShownAt: now });
+    return { ok: true, shown };
+  }, "일일 요약");
+}
+
+// [오늘 요약 듣기]: 현재 탭을 정산한 뒤 오늘 요약을 활성 탭 펫 말풍선으로. 펫이 없는 페이지면 shown: false(팝업이 직접 표시)
+async function playTodaySummary() {
+  await enqueueSync({ reason: "popup" });
+  const text = (await summarize(localDateKey(Date.now()))) ?? (await loadReportData()).messages.summary.empty;
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const shown = tab?.id && !tab.incognito ? await sendSummaryBubble(tab.id, text) : false;
+  return { ok: true, text, shown };
+}
+
+// 7일이 지난 daily 버킷을 지운다(오늘 포함 최근 7일 보관). 펫 레벨·EXP·진화 상태는 건드리지 않는다.
+function cleanupDaily() {
+  return enqueue(async () => {
+    const cutoff = localDateKey(Date.now() - (KEEP_DAYS - 1) * DAY_MS);
+    const { daily } = await chrome.storage.local.get("daily");
+    if (!daily || typeof daily !== "object") return 0;
+    const kept = {};
+    let removed = 0;
+    for (const [dateKey, record] of Object.entries(daily)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && dateKey < cutoff) removed += 1;
+      else kept[dateKey] = record;
+    }
+    if (removed > 0) await chrome.storage.local.set({ daily: kept });
+    return removed;
+  }, "오래된 기록 정리");
+}
+
+async function ensureCleanupAlarm() {
+  if (!(await chrome.alarms.get(CLEANUP_ALARM))) {
+    await chrome.alarms.create(CLEANUP_ALARM, { periodInMinutes: 24 * 60 });
+  }
+}
+
+async function handleMessage(message, sender) {
   if (!message || typeof message.type !== "string") {
     throw new Error("잘못된 요청입니다.");
+  }
+
+  if (message.type === "PAGE_READY") {
+    return deliverDailySummary(sender?.tab);
+  }
+
+  if (message.type === "PLAY_SUMMARY") {
+    return playTodaySummary();
   }
 
   if (message.type === "GET_STATE") {
@@ -774,6 +920,9 @@ chrome.runtime.onInstalled.addListener(() => {
     // 설치·업데이트·확장 프로그램 새로고침: 브라우저는 켜져 있었으므로 미정산 시간을 정상 정산한다
     .then(() => enqueueSync({ reason: "installed" }))
     .catch((error) => console.error("설치 후 추적 준비 중 오류가 발생했습니다.", error));
+  ready
+    .then(() => Promise.all([ensureCleanupAlarm(), cleanupDaily()]))
+    .catch((error) => console.error("오래된 기록 정리를 준비하지 못했습니다.", error));
 });
 
 chrome.runtime.onStartup.addListener(() => {
@@ -782,6 +931,9 @@ chrome.runtime.onStartup.addListener(() => {
   ensureTickAlarmFromSettings()
     .then(() => enqueueSync({ reason: "startup" }))
     .catch((error) => console.error("시작 시 추적 준비 중 오류가 발생했습니다.", error));
+  // 브라우저 시작 시에도 7일 지난 기록을 한 번 정리한다
+  Promise.all([ensureCleanupAlarm(), cleanupDaily()])
+    .catch((error) => console.error("시작 시 기록 정리 중 오류가 발생했습니다.", error));
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -791,6 +943,9 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === TICK_ALARM) {
     // 보조 정산 + 연속 체류 보너스 판정
     enqueueSync({ reason: "tick" });
+  }
+  if (alarm.name === CLEANUP_ALARM) {
+    cleanupDaily();
   }
 });
 
@@ -847,8 +1002,8 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  handleMessage(message)
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  handleMessage(message, sender)
     .then(sendResponse)
     .catch((error) => {
       console.error("요청을 처리하지 못했습니다.", error);

@@ -6,13 +6,14 @@
     <title>Web-agotchi</title>
     <link rel="stylesheet" href="popup.css">
     <script src="sprites.js" defer></script>
+    <script src="report.js" defer></script>
     <script src="popup.js" defer></script>
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
         <div class="brand">
-          <img class="brand-icon" src="images/icon48.png" width="30" height="30" alt="">
+          <img class="brand-icon" src="images/icon48.png" width="36" height="36" alt="">
           <div>
             <p class="eyebrow">MY WEB PET</p>
             <h1>web-agotchi</h1>
@@ -99,14 +100,21 @@
             </section>
 
             <section class="tab-panel" id="panel-report" role="tabpanel" aria-labelledby="tab-report" data-panel="report" hidden>
+              <!-- 리포트 내용만 스크롤하고, 요약 문장·버튼은 스크롤 영역 밖에 둬서 카드를 가리지 않게 한다 -->
+              <div class="report-scroll" id="report-scroll">
               <div class="section-heading">
                 <div><p class="eyebrow">YOUR WEB DAY</p><h2>오늘의 리포트</h2></div>
                 <span class="heading-sparkle" aria-hidden="true">▦</span>
               </div>
               <div class="report-summary lcd-card">
                 <span class="report-icon" aria-hidden="true">◷</span>
-                <div><p class="eyebrow">오늘 웹서핑</p><strong id="total-dwell">0분</strong><p id="top-site">아직 오늘의 기록이 없어요</p></div>
+                <div><p class="eyebrow">오늘의 한 줄</p><p class="report-headline" id="report-headline">아직 오늘의 기록이 없어. 크앙!!</p></div>
               </div>
+              <div class="report-empty lcd-card" id="report-empty" hidden>
+                <span class="empty-illustration" aria-hidden="true">◷</span>
+                <p>아직 오늘의 기록이 없어. 크앙!!</p>
+              </div>
+              <div class="report-details" id="report-details">
               <div class="report-block lcd-card">
                 <div class="block-title"><h3>카테고리</h3><span>체류 비율</span></div>
                 <div class="category-meter" id="category-meter" aria-label="카테고리별 체류 비율">
@@ -116,10 +124,11 @@
                   <span><i class="legend-study"></i>공부</span><span><i class="legend-watch"></i>시청</span><span><i class="legend-trend"></i>트렌드</span><span><i class="legend-community"></i>커뮤니티</span><span><i class="legend-etc"></i>기타</span>
                 </div>
               </div>
-              <div class="report-columns">
-                <div class="report-block lcd-card"><div class="block-title"><h3>사이트</h3><span>TOP 5</span></div><ol class="compact-list" id="top-sites"><li class="list-empty">기록이 없어요</li></ol></div>
-                <div class="report-block lcd-card"><div class="block-title"><h3>검색어</h3><span>TOP 5</span></div><ol class="compact-list" id="top-searches"><li class="list-empty">검색이 없어요</li></ol></div>
+              <div class="report-block lcd-card"><div class="block-title"><h3>많이 방문한 사이트</h3><span>TOP 5 · 체류 시간 순</span></div><ol class="site-list" id="top-sites"></ol></div>
+              <div class="report-block lcd-card"><div class="block-title"><h3>많이 검색한 키워드</h3><span>TOP 5</span></div><ol class="compact-list" id="top-searches"><li class="list-empty">검색이 없어요</li></ol></div>
               </div>
+              </div>
+              <p class="summary-output" id="summary-output" role="status" hidden></p>
               <button class="pixel-button summary-button" id="play-summary" type="button">🐾 오늘 요약 듣기</button>
             </section>
           </div>

@@ -97,7 +97,7 @@ web-agotchi/
   pet: {
     form: "egg" | "baby" | "developer" | "streamer" | "explorer" | "cheerleader",
     level: 0,
-    exp: 0,
+    exp: 0,                      // 부화 후 누적 EXP. level = 1 + floor(exp / 10), 부화 전에는 쌓지 않음
     fullness: 100,
     hatchVisits: [],             // 부화 전 방문한 서로 다른 도메인
     lastFullnessCalcAt: 0,

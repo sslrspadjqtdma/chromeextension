@@ -312,7 +312,7 @@
 
   petButton.addEventListener("click", () => {
     react("happy");
-    showBubble("반가워요!"); // 확인용
+    showBubble("반가워!! 크앙!!"); // 확인용
   });
 
   bubble.addEventListener("click", hideBubble);

@@ -232,6 +232,338 @@ function onWeatherError(context) {
   return (error) => console.error(`${context} 중 오류가 발생했습니다.`, error);
 }
 
+// ---------- 방문 추적·체류 정산·EXP·부화 ----------
+// 모든 상태는 storage(session, daily, pet)에 두고, 이벤트마다 읽고 정산한 뒤 저장한다(서비스 워커 재시작 대비).
+
+const TRACKED_CATEGORIES = ["study", "watch", "trend", "community"];
+const SENSITIVE_URL_KEYWORDS = ["login", "signin", "checkout", "payment"];
+const IDLE_DETECTION_SEC = 60;
+const TICK_ALARM = "tick";
+const HATCH_VISITS_NEEDED = 3;
+const HATCH_TEXT = "알에서 나왔어!! 반가워, 크앙!!!";
+const VISIT_EXP_COOLDOWN_MS = 30 * 60 * 1000;
+// 이벤트 사이 정산 한 번에 더할 수 있는 최대 시간. tick(1분)이 보조 정산하므로 정상이라면 넘지 않는다.
+// 절전·알람 지연 등으로 이벤트가 끊겼을 때 시간이 과하게 쌓이는 것을 막는다.
+const MAX_SETTLE_MS = 15 * 60 * 1000;
+const RULES = {
+  normal: { visitExp: 2, streakMs: 10 * 60 * 1000, streakExp: 3, tickMin: 1 },
+  fast: { visitExp: 20, streakMs: 60 * 1000, streakExp: 30, tickMin: 0.5 }
+};
+
+// storage를 읽고-고치고-쓰는 작업이 겹치지 않도록 한 줄로 세운다(메모리 큐일 뿐, 상태는 storage에 있다).
+let workQueue = Promise.resolve();
+function enqueue(task, context) {
+  const run = workQueue.then(task);
+  workQueue = run.catch((error) => console.error(`${context} 중 오류가 발생했습니다.`, error));
+  return run;
+}
+
+let domainDataPromise;
+async function loadJson(path) {
+  const response = await fetch(chrome.runtime.getURL(path));
+  if (!response.ok) throw new Error(`${path}를 읽지 못했습니다(HTTP ${response.status}).`);
+  return response.json();
+}
+// 확장 프로그램에 포함된 고정 데이터라 실행 중에 한 번만 읽는다. 실패하면 다음 이벤트에서 다시 시도한다.
+function loadDomainData() {
+  domainDataPromise ??= (async () => {
+    const [categoryFile, sensitiveFile] = await Promise.all([
+      loadJson("data/categories.json"),
+      loadJson("data/sensitive_domains.json")
+    ]);
+    const categories = new Map();
+    for (const category of TRACKED_CATEGORIES) {
+      if (!Array.isArray(categoryFile[category])) throw new Error(`categories.json에 ${category} 목록이 없습니다.`);
+      for (const domain of categoryFile[category]) categories.set(domain, category);
+    }
+    if (!Array.isArray(sensitiveFile.domains)) throw new Error("sensitive_domains.json에 domains 목록이 없습니다.");
+    return { categories, sensitive: new Set(sensitiveFile.domains) };
+  })().catch((error) => {
+    domainDataPromise = undefined;
+    throw error;
+  });
+  return domainDataPromise;
+}
+
+// 호스트 자신부터 상위 도메인까지 차례로 돌려준다. m.youtube.com → [m.youtube.com, youtube.com, com]
+function domainCandidates(host) {
+  const parts = host.split(".");
+  return parts.map((_, index) => parts.slice(index).join("."));
+}
+
+function matchDomain(host, predicate) {
+  return domainCandidates(host).find(predicate);
+}
+
+function localDateKey(ms) {
+  const date = new Date(ms);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * 탭을 수집 대상으로 판정한다. 제외 대상이면 domain을 비워 둔다(민감 도메인 이름도 저장하지 않기 위해).
+ * 전체 URL은 판정에만 쓰고 저장하지 않는다.
+ */
+function classifyTab(tab, domainData, settings) {
+  const excluded = { domain: "", category: "" };
+  if (!tab || tab.incognito || typeof tab.url !== "string") return excluded;
+
+  let url;
+  try {
+    url = new URL(tab.url);
+  } catch {
+    return excluded;
+  }
+  // chrome://, chrome-extension://, edge://, file:// 등은 모두 제외
+  if (url.protocol !== "http:" && url.protocol !== "https:") return excluded;
+
+  const lowerUrl = url.href.toLowerCase();
+  if (SENSITIVE_URL_KEYWORDS.some((keyword) => lowerUrl.includes(keyword))) return excluded;
+
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (!host) return excluded;
+  if (matchDomain(host, (candidate) => domainData.sensitive.has(candidate))) return excluded;
+
+  const hidden = Array.isArray(settings?.hiddenDomains) ? settings.hiddenDomains : [];
+  if (matchDomain(host, (candidate) => hidden.includes(candidate))) return excluded;
+
+  const matched = matchDomain(host, (candidate) => domainData.categories.has(candidate));
+  return { domain: host, category: matched ? domainData.categories.get(matched) : "etc" };
+}
+
+function normalizeSession(session) {
+  return { ...DEFAULT_STATE.session, ...(session && typeof session === "object" ? session : {}) };
+}
+
+function normalizePet(pet) {
+  const merged = { ...DEFAULT_STATE.pet, ...(pet && typeof pet === "object" ? pet : {}) };
+  if (!Number.isFinite(merged.level) || merged.level < 0) merged.level = 0;
+  if (!Number.isFinite(merged.exp) || merged.exp < 0) merged.exp = 0;
+  if (!Array.isArray(merged.hatchVisits)) merged.hatchVisits = [];
+  return merged;
+}
+
+function dayRecord(daily, dateKey) {
+  const record = daily[dateKey];
+  if (record && typeof record === "object" && record.sites && typeof record.sites === "object") return record;
+  const base = record && typeof record === "object" ? record : {};
+  daily[dateKey] = { searches: {}, titleKeywords: {}, chatCount: 0, ...base, sites: {} };
+  return daily[dateKey];
+}
+
+function siteRecord(daily, dateKey, domain, category) {
+  const sites = dayRecord(daily, dateKey).sites;
+  sites[domain] ??= { count: 0, dwellMs: 0, category, lastVisitAt: 0 };
+  return sites[domain];
+}
+
+function isHatched(pet) {
+  return pet.level >= 1;
+}
+
+// 부화 후 누적 EXP. 10 EXP마다 레벨업(상한 없음). 포만감 0이면 지급하지 않는다.
+function grantExp(pet, amount) {
+  if (!isHatched(pet) || amount <= 0) return false;
+  if (Number.isFinite(pet.fullness) && pet.fullness <= 0) return false;
+  pet.exp += amount;
+  pet.level = 1 + Math.floor(pet.exp / 10);
+  return true;
+}
+
+function countingFor(session, focused) {
+  if (!focused || !session.domain || session.idleState === "locked") return false;
+  return session.idleState === "active" || (session.idleState === "idle" && session.audible === true);
+}
+
+/**
+ * 정산 → 상태 갱신 → 저장을 한 번에 한다.
+ * reason: activated | navigated | focus | idle | audible | tick | popup | settings | startup | installed
+ * - navigated: navigatedTabId 탭의 URL이 바뀜(SPA 포함)
+ * - startup: 브라우저 시작·초기화. 꺼져 있던 시간은 정산하지 않는다
+ * - installed: 설치·업데이트·확장 프로그램 새로고침. 미정산 시간을 정상 정산한다
+ */
+async function syncSession({ reason, idleState, navigatedTabId }) {
+  const now = Date.now();
+  const domainData = await loadDomainData();
+  const stored = await chrome.storage.local.get(["session", "daily", "pet", "settings"]);
+  const settings = { ...DEFAULT_STATE.settings, ...(stored.settings || {}) };
+  const rules = settings.fastMode ? RULES.fast : RULES.normal;
+  const prev = normalizeSession(stored.session);
+  const daily = stored.daily && typeof stored.daily === "object" ? stored.daily : {};
+  const pet = normalizePet(stored.pet);
+  const petBefore = JSON.stringify(pet);
+  let hatchedNow = false;
+
+  // 1. 이전 상태로 경과 시간 정산
+  if (reason !== "startup" && prev.counting && prev.domain && prev.lastActiveAt > 0) {
+    const elapsed = Math.min(Math.max(0, now - prev.lastActiveAt), MAX_SETTLE_MS);
+    if (elapsed > 0) {
+      siteRecord(daily, localDateKey(now), prev.domain, prev.category).dwellMs += elapsed;
+    }
+  }
+
+  // 2. 연속 체류 보너스: 이전 상태 기준으로 다 채운 구간만큼 지급하고 시작 시각을 그만큼 옮긴다(반복 지급)
+  if (prev.counting && prev.streakStartAt > 0 && TRACKED_CATEGORIES.includes(prev.category)) {
+    const completed = Math.floor((now - prev.streakStartAt) / rules.streakMs);
+    if (completed > 0) {
+      grantExp(pet, completed * rules.streakExp);
+      prev.streakStartAt += completed * rules.streakMs;
+    }
+  }
+
+  // 3. 지금 보고 있는 탭과 포커스·idle 상태
+  let focused = false;
+  let tab;
+  try {
+    const focusedWindow = await chrome.windows.getLastFocused();
+    focused = Boolean(focusedWindow?.focused);
+    [tab] = await chrome.tabs.query({ active: true, windowId: focusedWindow.id });
+  } catch {
+    // 열린 창이 없음
+  }
+  const { domain, category } = classifyTab(tab, domainData, settings);
+  const session = {
+    ...prev,
+    activeTabId: tab?.id ?? 0,
+    domain,
+    category,
+    idleState: idleState ?? (["startup", "installed"].includes(reason) ? await chrome.idle.queryState(IDLE_DETECTION_SEC) : prev.idleState),
+    audible: tab?.audible === true,
+    lastActiveAt: now
+  };
+  session.counting = countingFor(session, focused);
+
+  // 4. 연속 체류 타이머: 세기 중단·탭 전환·카테고리 변경 시 초기화
+  if (!session.counting || !TRACKED_CATEGORIES.includes(session.category)) {
+    session.streakStartAt = 0;
+  } else if (reason === "activated" || session.category !== prev.category || !prev.counting || prev.streakStartAt === 0) {
+    session.streakStartAt = now;
+  }
+
+  // 5. 방문: 활성 탭의 URL 변경(SPA 포함) 또는 다른 도메인 탭으로 전환·복귀
+  const isVisit = Boolean(domain) && (
+    (reason === "navigated" && navigatedTabId === tab?.id) ||
+    (["activated", "focus", "startup", "installed"].includes(reason) && domain !== prev.domain)
+  );
+  if (isVisit) {
+    const dateKey = localDateKey(now);
+    const site = siteRecord(daily, dateKey, domain, category);
+    const yesterdayVisit = daily[localDateKey(now - 24 * 60 * 60 * 1000)]?.sites?.[domain]?.lastVisitAt ?? 0;
+    const lastVisitAt = Math.max(site.lastVisitAt || 0, yesterdayVisit);
+    site.count += 1;
+    site.category = category;
+    site.lastVisitAt = now;
+
+    if (category !== "etc") {
+      if (!isHatched(pet)) {
+        // 부화 전: EXP 없이 서로 다른 도메인만 모은다
+        if (!pet.hatchVisits.includes(domain)) pet.hatchVisits.push(domain);
+        if (pet.hatchVisits.length >= HATCH_VISITS_NEEDED) {
+          pet.form = "baby";
+          pet.level = 1;
+          pet.exp = 0;
+          hatchedNow = true;
+        }
+      } else if (now - lastVisitAt >= VISIT_EXP_COOLDOWN_MS) {
+        grantExp(pet, rules.visitExp);
+      }
+    }
+  }
+
+  const update = { session, daily };
+  if (JSON.stringify(pet) !== petBefore) update.pet = pet;
+  await chrome.storage.local.set(update);
+
+  if (hatchedNow) {
+    celebrateHatch(session.activeTabId, settings).catch((error) => console.error("부화 축하를 보내지 못했습니다.", error));
+  }
+  return session;
+}
+
+function enqueueSync(options) {
+  return enqueue(() => syncSession(options), `체류 정산(${options.reason})`);
+}
+
+// content script가 아직 로드 중일 수 있어(새 페이지로 이동하며 부화한 경우) 탭 로드가 끝날 때까지 잠깐 기다린다.
+async function waitForTabReady(tabId, timeoutMs = 15000) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || tab.status === "complete") return Boolean(tab);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    function finish(ok) {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listener);
+      resolve(ok);
+    }
+    function listener(updatedId, changeInfo) {
+      if (updatedId === tabId && changeInfo.status === "complete") finish(true);
+    }
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+}
+
+async function sendBubbleWithRetry(tabId, text) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const response = await chrome.tabs.sendMessage(tabId, { type: "SHOW_BUBBLE", text });
+      return response?.shown === true;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 500)); // content script 준비 대기
+    }
+  }
+  return false; // content script가 없는 페이지 등: 말풍선은 버린다
+}
+
+// 부화 순간: 알림 1회 + (활성 탭 준비 후) 모든 탭 happy 반응 + 활성 탭 말풍선
+async function celebrateHatch(tabId, settings) {
+  chrome.notifications.create("web-agotchi-hatch", {
+    type: "basic",
+    iconUrl: chrome.runtime.getURL("images/icon128.png"),
+    title: "Web-agotchi",
+    message: HATCH_TEXT
+  }).catch((error) => console.error("부화 알림을 보내지 못했습니다.", error));
+
+  if (tabId) await waitForTabReady(tabId);
+  await enqueue(async () => {
+    const { pet } = await chrome.storage.local.get("pet");
+    await chrome.storage.local.set({ pet: { ...normalizePet(pet), reaction: { expression: "happy", at: Date.now() } } });
+  }, "부화 반응 저장");
+  if (tabId && !settings.quietMode) await sendBubbleWithRetry(tabId, HATCH_TEXT);
+}
+
+async function ensureTickAlarm(fastMode) {
+  const periodInMinutes = fastMode ? RULES.fast.tickMin : RULES.normal.tickMin;
+  const existing = await chrome.alarms.get(TICK_ALARM);
+  if (!existing || existing.periodInMinutes !== periodInMinutes) {
+    await chrome.alarms.create(TICK_ALARM, { periodInMinutes });
+  }
+}
+
+async function ensureTickAlarmFromSettings() {
+  const { settings } = await chrome.storage.local.get("settings");
+  await ensureTickAlarm(Boolean(settings?.fastMode));
+}
+
+async function feedPet() {
+  const state = await getState();
+  const fullness = state.pet.fullness;
+  if (typeof fullness !== "number" || !Number.isFinite(fullness)) {
+    throw new Error("저장된 포만감 정보가 올바르지 않습니다.");
+  }
+
+  const pet = {
+    ...state.pet,
+    fullness: Math.min(100, fullness + 15),
+    hungerNotified: false,
+    starvingNotified: false,
+    reaction: { expression: "happy", at: Date.now() }
+  };
+  await chrome.storage.local.set({ pet });
+  return { ok: true, pet };
+}
+
 async function handleMessage(message) {
   if (!message || typeof message.type !== "string") {
     throw new Error("잘못된 요청입니다.");
@@ -241,22 +573,15 @@ async function handleMessage(message) {
     return { ok: true, state: await getState() };
   }
 
-  if (message.type === "FEED") {
-    const state = await getState();
-    const fullness = state.pet.fullness;
-    if (typeof fullness !== "number" || !Number.isFinite(fullness)) {
-      throw new Error("저장된 포만감 정보가 올바르지 않습니다.");
-    }
+  if (message.type === "SETTLE_NOW") {
+    // 팝업을 열 때 현재 탭의 미정산 시간을 반영한다
+    await enqueueSync({ reason: "popup" });
+    return { ok: true };
+  }
 
-    const pet = {
-      ...state.pet,
-      fullness: Math.min(100, fullness + 15),
-      hungerNotified: false,
-      starvingNotified: false,
-      reaction: { expression: "happy", at: Date.now() }
-    };
-    await chrome.storage.local.set({ pet });
-    return { ok: true, pet };
+  if (message.type === "FEED") {
+    // 추적 정산과 같은 pet 값을 고치므로 같은 줄에 세운다
+    return enqueue(() => feedPet(), "간식주기");
   }
 
   if (message.type === "OPEN_TAB") {
@@ -274,8 +599,11 @@ async function handleMessage(message) {
   }
 
   if (message.type === "RESET") {
-    await chrome.storage.local.clear();
-    await chrome.storage.local.set(structuredClone(DEFAULT_STATE));
+    await enqueue(async () => {
+      await chrome.storage.local.clear();
+      await chrome.storage.local.set(structuredClone(DEFAULT_STATE));
+    }, "초기화");
+    enqueueSync({ reason: "startup" }); // 지금 보고 있는 탭부터 다시 세기 시작
     return { ok: true };
   }
 
@@ -286,23 +614,62 @@ async function handleMessage(message) {
   throw new Error(`지원하지 않는 요청입니다: ${message.type}`);
 }
 
+// 서비스 워커가 시작될 때마다 설정한다(60초 입력 없으면 idle).
+chrome.idle.setDetectionInterval(IDLE_DETECTION_SEC);
+
 chrome.runtime.onInstalled.addListener(() => {
-  ensureDefaultState()
-    .catch((error) => {
-      console.error("기본 상태를 초기화하지 못했습니다.", error);
-    })
+  const ready = ensureDefaultState().catch((error) => {
+    console.error("기본 상태를 초기화하지 못했습니다.", error);
+  });
+  ready
     .then(() => Promise.all([ensureWeatherAlarm(), refreshWeather("install")]))
     .catch(onWeatherError("설치 후 날씨 준비"));
+  ready
+    .then(() => ensureTickAlarmFromSettings())
+    // 설치·업데이트·확장 프로그램 새로고침: 브라우저는 켜져 있었으므로 미정산 시간을 정상 정산한다
+    .then(() => enqueueSync({ reason: "installed" }))
+    .catch((error) => console.error("설치 후 추적 준비 중 오류가 발생했습니다.", error));
 });
 
 chrome.runtime.onStartup.addListener(() => {
   Promise.all([ensureWeatherAlarm(), refreshWeather("startup")]).catch(onWeatherError("시작 시 날씨 갱신"));
+  // 브라우저가 꺼져 있던 시간은 체류로 정산하지 않는다(startup은 lastActiveAt만 지금으로 맞춤)
+  ensureTickAlarmFromSettings()
+    .then(() => enqueueSync({ reason: "startup" }))
+    .catch((error) => console.error("시작 시 추적 준비 중 오류가 발생했습니다.", error));
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === WEATHER_ALARM) {
     refreshWeather("alarm").catch(onWeatherError("정기 날씨 갱신"));
   }
+  if (alarm.name === TICK_ALARM) {
+    // 보조 정산 + 연속 체류 보너스 판정
+    enqueueSync({ reason: "tick" });
+  }
+});
+
+chrome.tabs.onActivated.addListener(() => {
+  enqueueSync({ reason: "activated" });
+});
+
+// status === "complete"를 기다리지 않는다. SPA(유튜브 등)는 URL만 바뀌므로 changeInfo.url로 이동을 처리한다.
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (!tab.active) return;
+  if (changeInfo.url) {
+    enqueueSync({ reason: "navigated", navigatedTabId: tabId });
+  } else if (Object.hasOwn(changeInfo, "audible")) {
+    enqueueSync({ reason: "audible" });
+  }
+});
+
+// WINDOW_ID_NONE이면 브라우저 밖으로 포커스가 나간 것: syncSession이 창 포커스를 다시 확인해 세기를 멈춘다.
+chrome.windows.onFocusChanged.addListener(() => {
+  enqueueSync({ reason: "focus" });
+});
+
+chrome.idle.onStateChanged.addListener((idleState) => {
+  enqueueSync({ reason: "idle", idleState });
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -317,6 +684,18 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 
   if (Object.hasOwn(changes, "weather") || Object.hasOwn(changes, "settings")) {
     notifyRainStart(changes).catch(onWeatherError("비 시작 말풍선 전송"));
+  }
+
+  if (Object.hasOwn(changes, "settings")) {
+    const before = changes.settings.oldValue ?? {};
+    const after = changes.settings.newValue ?? {};
+    if (Boolean(before.fastMode) !== Boolean(after.fastMode)) {
+      // Fast Mode: tick 30초, 연속 체류 1분 기준
+      ensureTickAlarm(Boolean(after.fastMode)).catch((error) => console.error("tick 알람을 바꾸지 못했습니다.", error));
+    }
+    if (JSON.stringify(before.hiddenDomains ?? []) !== JSON.stringify(after.hiddenDomains ?? [])) {
+      enqueueSync({ reason: "settings" }); // 지금 탭이 숨김 사이트가 됐으면 바로 세기 중단
+    }
   }
 });
 

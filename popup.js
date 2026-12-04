@@ -26,6 +26,7 @@ const DEFAULT_STATE = {
 const { formLabels, resolvePetForm, isRainyWeather } = self.SPRITES;
 const stageLabels = { egg: "부화 전", baby: "성장 중" };
 const EXPRESSION_HOLD_MS = 3000;
+const HATCH_VISITS_NEEDED = 3; // background.js와 같은 값(PRD FR-9)
 
 // 도시: 화면에는 한국어, API에는 영문 (background.js의 SUPPORTED_CITIES와 같은 목록)
 const CITIES = [
@@ -111,8 +112,15 @@ function mergeState(nextState) {
   render();
 }
 
+// daily 버킷 키는 background와 같은 로컬 날짜 "YYYY-MM-DD"
+function localDateKey(date) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 function getTodayData() {
-  const dateKey = new Date().toISOString().slice(0, 10);
+  const dateKey = localDateKey(new Date());
   const data = state.daily?.[dateKey];
   return data && typeof data === "object" ? data : { sites: {}, searches: {} };
 }
@@ -163,8 +171,17 @@ function renderStatus() {
   byId("pet-level").textContent = String(level);
   byId("pet-name").textContent = formLabels[form];
   byId("pet-stage").textContent = stageLabels[form] || "진화";
-  byId("exp-label").textContent = `${levelExp} / 10`;
-  byId("exp-meter").style.width = `${levelExp * 10}%`;
+  if (level === 0) {
+    // 부화 전에는 EXP 대신 서로 다른 사이트 방문 수(3곳이면 부화)를 보여 준다
+    const hatchCount = Math.min(HATCH_VISITS_NEEDED, Array.isArray(pet.hatchVisits) ? pet.hatchVisits.length : 0);
+    byId("exp-title").textContent = "부화까지";
+    byId("exp-label").textContent = `${hatchCount} / ${HATCH_VISITS_NEEDED}`;
+    byId("exp-meter").style.width = `${(hatchCount / HATCH_VISITS_NEEDED) * 100}%`;
+  } else {
+    byId("exp-title").textContent = "EXP";
+    byId("exp-label").textContent = `${levelExp} / 10`;
+    byId("exp-meter").style.width = `${levelExp * 10}%`;
+  }
   byId("fullness-label").textContent = String(fullness);
   byId("fullness-meter").style.width = `${fullness}%`;
   byId("fullness-message").textContent = fullness === 0
@@ -182,13 +199,14 @@ function renderStatus() {
 function getTraitPercent() {
   const daily = state.daily && typeof state.daily === "object" ? state.daily : {};
   const since = new Date();
-  since.setDate(since.getDate() - 6);
-  const startKey = since.toISOString().slice(0, 10);
+  since.setDate(since.getDate() - 6); // 오늘 포함 최근 7일
+  const startKey = localDateKey(since);
+  const endKey = localDateKey(new Date());
   let studyMs = 0;
   let otherMs = 0;
 
   for (const [dateKey, record] of Object.entries(daily)) {
-    if (dateKey < startKey || !record?.sites) continue;
+    if (dateKey < startKey || dateKey > endKey || !record?.sites) continue;
     for (const site of Object.values(record.sites)) {
       const dwellMs = Number(site?.dwellMs) || 0;
       if (site?.category === "study") studyMs += dwellMs;
@@ -498,6 +516,14 @@ async function resetPet() {
 async function initialize() {
   buildCityControls();
   render();
+  if (usingExtensionApi) {
+    // 팝업을 열 때 현재 탭의 미정산 체류 시간을 먼저 반영한다(PRD FR-1)
+    try {
+      await requestBackground("SETTLE_NOW");
+    } catch (error) {
+      showMessage(error.message || "체류 시간을 정산하지 못했습니다.", true);
+    }
+  }
   try {
     const response = await requestBackground("GET_STATE");
     stateLoaded = true;

@@ -8,7 +8,8 @@ const DEFAULT_STATE = {
     lastFullnessCalcAt: 0,
     hungerNotified: false,
     starvingNotified: false,
-    lastJudgedLevel: 0
+    lastJudgedLevel: 0,
+    reaction: { expression: "", at: 0 } // 모든 탭의 펫이 함께 보여 줄 일시 반응
   },
   daily: {},
   weather: {
@@ -88,10 +89,25 @@ async function handleMessage(message) {
       ...state.pet,
       fullness: Math.min(100, fullness + 15),
       hungerNotified: false,
-      starvingNotified: false
+      starvingNotified: false,
+      reaction: { expression: "happy", at: Date.now() }
     };
     await chrome.storage.local.set({ pet });
     return { ok: true, pet };
+  }
+
+  if (message.type === "OPEN_TAB") {
+    let url;
+    try {
+      url = new URL(message.url);
+    } catch {
+      throw new Error("열 수 없는 주소입니다.");
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new Error("http(s) 주소만 열 수 있습니다.");
+    }
+    await chrome.tabs.create({ url: url.href });
+    return { ok: true };
   }
 
   if (message.type === "RESET") {

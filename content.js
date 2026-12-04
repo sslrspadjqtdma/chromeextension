@@ -1,4 +1,4 @@
-// 페이지 플로팅 펫. sprites.js가 먼저 로드되어 self.SPRITES, self.renderPet을 제공한다.
+// 페이지 플로팅 펫과 말풍선. sprites.js가 먼저 로드되어 self.SPRITES, self.renderPet을 제공한다.
 // 스타일은 Shadow Root 내부 <style>로만 넣는다(manifest 전역 css 사용 안 함).
 (function () {
   "use strict";
@@ -12,17 +12,15 @@
   const { resolvePetForm, isRainyWeather } = self.SPRITES;
   const PET_SIZE = 64; // 16x16 도트 × 4배
   const MARGIN = 16;
-  const EXPRESSION_HOLD_MS = 3000;
-  const CORNERS = {
-    "bottom-right": { bottom: MARGIN, right: MARGIN },
-    "bottom-left": { bottom: MARGIN, left: MARGIN },
-    "top-right": { top: MARGIN, right: MARGIN },
-    "top-left": { top: MARGIN, left: MARGIN }
-  };
+  const REACTION_MS = 3000;
+  const BUBBLE_MS = 5000;
+  const BUBBLE_MAX_LENGTH = 200;
+  const CORNERS = ["bottom-right", "bottom-left", "top-right", "top-left"];
 
   const view = { pet: null, weather: null, settings: null };
-  let transientExpression = null;
-  let expressionTimer;
+  let reaction = null; // { expression, until }
+  let reactionTimer;
+  let bubbleTimer;
 
   const host = document.createElement("div");
   host.id = "web-agotchi-pet-host";
@@ -30,6 +28,17 @@
   shadow.innerHTML = `
     <style>
       :host { all: initial; }
+      * { box-sizing: border-box; }
+      .wrap {
+        display: flex;
+        flex-direction: column;     /* 아래쪽 모서리: 말풍선이 펫 위 */
+        align-items: flex-end;
+        gap: 10px;
+      }
+      .wrap.is-top { flex-direction: column-reverse; } /* 위쪽 모서리: 말풍선이 펫 아래 */
+      .wrap.is-left { align-items: flex-start; }
+
+      .pet-box { position: relative; line-height: 0; }
       .pet {
         display: block;
         margin: 0;
@@ -43,78 +52,280 @@
       }
       .pet:focus-visible { outline: 2px solid #5a3a2a; outline-offset: 2px; }
       .pet svg { display: block; }
-      .pet.is-happy { animation: wa-jump .45s ease-out 3; }
-      .pet.is-sad { animation: wa-float 4.8s ease-in-out infinite; }
-      @keyframes wa-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
-      @keyframes wa-jump { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-10px); } }
-      @media (prefers-reduced-motion: reduce) { .pet, .pet.is-happy, .pet.is-sad { animation: none; } }
+      .pet.is-happy { animation: wa-jump .5s ease-out 3; }
+      .pet.is-sad { animation: wa-float 5s ease-in-out infinite; }
+
+      .heart {
+        position: absolute;
+        top: -4px;
+        left: 50%;
+        width: 14px;
+        height: 12px;
+        margin-left: -7px;
+        pointer-events: none;
+        animation: wa-heart 1s ease-out forwards;
+      }
+
+      .bubble {
+        position: relative;
+        max-width: 220px;
+        margin: 0;
+        padding: 8px 10px;
+        color: #3b2a25;
+        background: #fffaf0;
+        border: 3px solid #5a3a2a;
+        box-shadow: 3px 3px 0 rgba(90, 58, 42, .35);
+        font: 600 13px/1.45 "Galmuri11", "DungGeunMo", "Malgun Gothic", system-ui, sans-serif;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+        cursor: pointer;
+        animation: wa-pop .18s steps(3) both;
+      }
+      .bubble[hidden] { display: none; }
+      .bubble p { margin: 0; }
+      /* 계단 모양 꼬리: 펫 쪽을 가리킨다 */
+      .bubble::before, .bubble::after {
+        position: absolute;
+        content: "";
+        background: #5a3a2a;
+      }
+      .bubble::before { width: 9px; height: 4px; bottom: -7px; right: 24px; }
+      .bubble::after { width: 4px; height: 4px; bottom: -11px; right: 27px; }
+      .is-left .bubble::before { right: auto; left: 24px; }
+      .is-left .bubble::after { right: auto; left: 27px; }
+      .is-top .bubble::before { bottom: auto; top: -7px; }
+      .is-top .bubble::after { bottom: auto; top: -11px; }
+
+      .bubble-link {
+        display: inline-block;
+        margin-top: 6px;
+        padding: 3px 7px;
+        color: #fffaf0;
+        background: #4f8b3f;
+        border: 2px solid #5a3a2a;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .bubble-link[hidden] { display: none; }
+      .bubble-link:focus-visible { outline: 2px solid #3b2a25; outline-offset: 1px; }
+
+      @keyframes wa-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+      @keyframes wa-jump { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-12px); } }
+      @keyframes wa-heart { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-22px); } }
+      @keyframes wa-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) {
+        .pet, .pet.is-happy, .pet.is-sad, .heart, .bubble { animation: none; }
+      }
     </style>
-    <button class="pet" type="button" aria-label="Web-agotchi 펫"></button>
+    <div class="wrap">
+      <div class="bubble" role="status" aria-live="polite" hidden>
+        <p class="bubble-text"></p>
+        <button class="bubble-link" type="button" hidden></button>
+      </div>
+      <div class="pet-box">
+        <button class="pet" type="button" aria-label="Web-agotchi 펫 쓰다듬기"></button>
+      </div>
+    </div>
   `;
-  const button = shadow.querySelector(".pet");
+  const wrap = shadow.querySelector(".wrap");
+  const petBox = shadow.querySelector(".pet-box");
+  const petButton = shadow.querySelector(".pet");
+  const bubble = shadow.querySelector(".bubble");
+  const bubbleText = shadow.querySelector(".bubble-text");
+  const bubbleLink = shadow.querySelector(".bubble-link");
+
+  const HEART_SVG =
+    '<svg class="heart" viewBox="0 0 7 6" shape-rendering="crispEdges" aria-hidden="true">' +
+    '<path fill="#f5607a" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg>';
+
+  // ---------- 상태 판단 ----------
 
   function isHiddenDomain(hiddenDomains) {
     if (!Array.isArray(hiddenDomains)) return false;
     const hostname = location.hostname.toLowerCase();
     return hiddenDomains.some((domain) => (
-      typeof domain === "string" && (hostname === domain || hostname.endsWith(`.${domain}`))
+      typeof domain === "string" && domain !== "" && (hostname === domain || hostname.endsWith(`.${domain}`))
     ));
   }
 
+  function shouldShow() {
+    const { pet, settings } = view;
+    return Boolean(pet) && settings?.petVisible !== false
+      && !isHiddenDomain(settings?.hiddenDomains) && !document.fullscreenElement;
+  }
+
+  function isStarving() {
+    return Number.isFinite(view.pet?.fullness) && view.pet.fullness <= 0;
+  }
+
+  function currentExpression() {
+    if (isStarving()) return "sad"; // 포만감 0%면 회복될 때까지 sad 유지
+    if (reaction && reaction.until > Date.now()) return reaction.expression;
+    return "normal";
+  }
+
+  // ---------- 렌더링 ----------
+
   function applyPosition(corner) {
-    const position = CORNERS[corner] || CORNERS["bottom-right"];
-    const parts = [
+    const safeCorner = CORNERS.includes(corner) ? corner : "bottom-right";
+    const [vertical, horizontal] = safeCorner.split("-");
+    host.style.cssText = [
       "all: initial !important",
       "position: fixed !important",
       "z-index: 2147483647 !important",
-      "display: block !important"
-    ];
-    for (const side of ["top", "right", "bottom", "left"]) {
-      parts.push(`${side}: ${Object.hasOwn(position, side) ? `${position[side]}px` : "auto"} !important`);
-    }
-    host.style.cssText = parts.join("; ");
+      "display: block !important",
+      `top: ${vertical === "top" ? `${MARGIN}px` : "auto"} !important`,
+      `bottom: ${vertical === "bottom" ? `${MARGIN}px` : "auto"} !important`,
+      `left: ${horizontal === "left" ? `${MARGIN}px` : "auto"} !important`,
+      `right: ${horizontal === "right" ? `${MARGIN}px` : "auto"} !important`
+    ].join("; ");
+    wrap.classList.toggle("is-top", vertical === "top");
+    wrap.classList.toggle("is-left", horizontal === "left");
   }
 
   function render() {
-    const { pet, weather, settings } = view;
-    const visible = Boolean(pet) && settings?.petVisible !== false
-      && !isHiddenDomain(settings?.hiddenDomains) && !document.fullscreenElement;
-
-    if (!visible) {
+    if (!shouldShow()) {
+      hideBubble();
       host.remove();
       return;
     }
 
-    const form = resolvePetForm(pet);
-    const fullness = Number.isFinite(pet.fullness) ? pet.fullness : 100;
-    const expression = transientExpression || (fullness <= 0 ? "sad" : "normal");
-    const rain = isRainyWeather(weather, settings);
+    const form = resolvePetForm(view.pet);
+    const expression = currentExpression();
+    const rain = isRainyWeather(view.weather, view.settings);
 
     try {
-      button.innerHTML = self.renderPet({ form, expression, rain, size: PET_SIZE });
+      petButton.innerHTML = self.renderPet({ form, expression, rain, size: PET_SIZE });
     } catch (error) {
       console.error("[Web-agotchi] 펫을 그리지 못했습니다.", error);
       host.remove();
       return;
     }
-    button.classList.toggle("is-happy", expression === "happy" && form !== "egg"); // 알은 SVG 자체가 흔들린다
-    button.classList.toggle("is-sad", expression === "sad");
-    applyPosition(settings?.petCorner);
-    if (!host.isConnected) document.documentElement.append(host);
+    petButton.classList.toggle("is-sad", expression === "sad");
+    if (expression !== "happy") petButton.classList.remove("is-happy");
+    applyPosition(view.settings?.petCorner);
+
+    if (!host.isConnected) (document.body || document.documentElement).append(host);
   }
 
-  function showExpression(expression) {
-    transientExpression = expression;
-    clearTimeout(expressionTimer);
-    expressionTimer = setTimeout(() => {
-      transientExpression = null;
+  // ---------- 반응 ----------
+
+  // happy 반응: 아기 이상은 표정 + 점프 + 하트, 알은 renderPet의 좌우 흔들림으로 대신한다.
+  function react(expression) {
+    reaction = { expression, until: Date.now() + REACTION_MS };
+    clearTimeout(reactionTimer);
+    reactionTimer = setTimeout(() => {
+      reaction = null;
       render();
-    }, EXPRESSION_HOLD_MS);
+    }, REACTION_MS);
     render();
+
+    const form = resolvePetForm(view.pet);
+    if (expression !== "happy" || form === "egg" || isStarving() || !host.isConnected) return;
+
+    petButton.classList.remove("is-happy");
+    void petButton.offsetWidth; // 연속 클릭 시 점프 애니메이션을 다시 시작
+    petButton.classList.add("is-happy");
+
+    petBox.insertAdjacentHTML("beforeend", HEART_SVG);
+    const heart = petBox.lastElementChild;
+    heart.addEventListener("animationend", () => heart.remove(), { once: true });
+    setTimeout(() => heart.remove(), 1500); // 애니메이션 꺼진 환경 대비
   }
 
-  button.addEventListener("click", () => showExpression("happy"));
+  // ---------- 말풍선 ----------
+
+  function hideBubble() {
+    clearTimeout(bubbleTimer);
+    bubble.hidden = true;
+    bubbleLink.hidden = true;
+    delete bubbleLink.dataset.url;
+  }
+
+  function parseLink(link) {
+    if (link === undefined || link === null || link === "") return null;
+    try {
+      const url = new URL(link);
+      return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * 펫 옆에 말풍선을 띄운다. 새 말풍선은 기존 것을 덮어쓰고, 5초 뒤 또는 클릭 시 닫힌다.
+   * 펫이 보이지 않는 상태(숨김·전체화면 등)면 띄우지 않고 false를 돌려준다(버림).
+   */
+  function showBubble(text, { link } = {}) {
+    if (typeof text !== "string" || text.trim() === "") {
+      throw new TypeError("말풍선 문구가 비어 있습니다.");
+    }
+    if (!host.isConnected) return false;
+
+    const url = parseLink(link);
+    if (link && !url) {
+      console.warn("[Web-agotchi] 말풍선 링크가 http(s) 주소가 아니어서 생략합니다.", link);
+    }
+
+    bubbleText.textContent = text.trim().slice(0, BUBBLE_MAX_LENGTH);
+    if (url) {
+      bubbleLink.textContent = `↗ ${url.hostname} 열기`;
+      bubbleLink.dataset.url = url.href;
+      bubbleLink.hidden = false;
+    } else {
+      bubbleLink.hidden = true;
+      delete bubbleLink.dataset.url;
+    }
+
+    // 다시 보여 줄 때 등장 애니메이션 재시작
+    bubble.hidden = true;
+    void bubble.offsetWidth;
+    bubble.hidden = false;
+
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(hideBubble, BUBBLE_MS);
+    return true;
+  }
+
+  async function openLink(url) {
+    try {
+      const response = await chrome.runtime.sendMessage({ type: "OPEN_TAB", url });
+      if (!response?.ok) throw new Error(response?.error || "새 탭을 열지 못했습니다.");
+      hideBubble();
+    } catch (error) {
+      console.error("[Web-agotchi] 링크를 열지 못했습니다.", error);
+      const reloaded = /context invalidated/i.test(String(error?.message));
+      showBubble(reloaded ? "확장 프로그램이 새로 로드됐어요. 페이지를 새로고침해 주세요." : "새 탭을 열지 못했어요.");
+    }
+  }
+
+  // ---------- 이벤트 ----------
+
+  petButton.addEventListener("click", () => {
+    react("happy");
+    showBubble("반가워요!"); // 확인용
+  });
+
+  bubble.addEventListener("click", hideBubble);
+  bubbleLink.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const url = bubbleLink.dataset.url;
+    if (url) openLink(url);
+  });
+
   document.addEventListener("fullscreenchange", render);
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type !== "SHOW_BUBBLE") return false;
+    try {
+      const shown = showBubble(message.text, { link: message.link });
+      sendResponse({ ok: true, shown });
+    } catch (error) {
+      sendResponse({ ok: false, error: error.message });
+    }
+    return false;
+  });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
@@ -125,11 +336,14 @@
         changed = true;
       }
     }
-    // 간식주기로 포만감이 오르면 팝업과 함께 happy 반응
-    const oldFullness = changes.pet?.oldValue?.fullness;
-    const newFullness = changes.pet?.newValue?.fullness;
-    if (Number.isFinite(oldFullness) && Number.isFinite(newFullness) && newFullness > oldFullness) {
-      showExpression("happy");
+
+    // 간식주기 등 background가 남긴 pet.reaction이 새로 바뀌면 모든 탭이 함께 반응한다.
+    const next = changes.pet?.newValue?.reaction;
+    const prev = changes.pet?.oldValue?.reaction;
+    const isNewReaction = next && next.expression === "happy" && Number.isFinite(next.at)
+      && next.at !== prev?.at && Date.now() - next.at < REACTION_MS;
+    if (isNewReaction) {
+      react("happy");
     } else if (changed) {
       render();
     }

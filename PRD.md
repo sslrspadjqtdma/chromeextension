@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 | :--- | :--- |
-| 문서 버전 | v1.3 (2026-12-04) |
+| 문서 버전 | v1.4 (2026-12-04) |
 | 제품 형태 | Chrome 확장프로그램 (Manifest V3) |
 | 개발 인원 | 1명 (확장프로그램 개발 처음, AI 도움을 받아 개발) |
 | 개발 기간 | 2026-12-03 ~ 2026-12-16 (2주) |
@@ -16,6 +16,7 @@
 | v1.1 | 12/4 | 방문 분석 리포트·일일 요약, 검색어 수집, idle 감지, 성향 기반 능력치, 설정 페이지, 말풍선 규칙, 카테고리 보정, 쓰다듬기 버프, 1인 개발 기준 P0/P1/P2 재조정, 시연·성공 기준 추가 (질문 7~16 반영) |
 | v1.2 | 12/4 | 외부 리뷰 반영: 체류 시간 이벤트 기반 정산, SPA URL·제목 변경 감지, `content.css` 제거(Shadow DOM 내부 스타일), `config.json` 런타임 로드, 설정을 팝업 패널로 통합(`options.html` 제거), 말풍선 대기열 제거, 요약 함수 통합, 방문 추적·EXP를 중간 발표 전으로 일정 이동 |
 | v1.3 | 12/4 | 펫 캐릭터를 아기 치즈냥(고양이)에서 아기 공룡으로 변경: 스프라이트 재제작(알·아기 공룡 + 표정 4종 + 진화 액세서리, 비 오는 날 20x20 캔버스 우산), 팝업·페이지 펫 모두 `renderPet()` 공용 사용, 아이콘 추가 |
+| v1.4 | 12/4 | 페이지 펫 단계: 데이터 모델에 `pet.reaction`(간식주기 시 모든 탭 동시 happy 반응) 추가, 말풍선 링크용 `OPEN_TAB` 메시지 추가 |
 
 ---
 
@@ -494,6 +495,7 @@ web-agotchi/
     lastFullnessCalcAt: 0,
     hungerNotified: false, starvingNotified: false,
     lastJudgedLevel: 0,
+    reaction: { expression: "", at: 0 }, // 일시 반응(간식주기 시 "happy"). 모든 탭이 storage.onChanged로 감지해 3초간 반응
     buffUntil: 0, buffCooldownUntil: 0   // P1-3
   },
   daily: {                           // 날짜별 버킷, 7일 초과 시 삭제
@@ -530,6 +532,7 @@ web-agotchi/
 | content → background | `PAGE_READY` | 일일 요약·대기 중인 말풍선 요청 |
 | content → background | `PET_CLICKED` | 쓰다듬기 |
 | content → background | `CHAT_SENT` | (P1-4) 채팅 1회 |
+| content → background | `OPEN_TAB` | 말풍선 링크를 `chrome.tabs.create()`로 새 탭에서 열기 (http(s)만 허용) |
 | popup → background | `FEED`, `RECOMMEND`, `PLAY_SUMMARY`, `RESET`, `SETTLE_NOW` | 버튼 동작, 팝업 열 때 현재 탭 정산 |
 | popup 설정 패널 → storage | 직접 저장 | 설정 변경 |
 | background → content (활성 탭) | `SHOW_BUBBLE` | 말풍선 표시 |

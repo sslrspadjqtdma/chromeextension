@@ -602,17 +602,54 @@ main,
 }
 
 .recommendation-card {
+  display: grid;
+  width: 100%;
+  gap: 5px;
   padding: 10px;
   color: var(--ink);
+  text-align: left;
+  cursor: pointer;
   background: var(--mint);
   border: 1px solid var(--line);
   border-radius: 4px;
   font-size: 19px;
 }
 
-.recommendation-card a {
+.recommendation-card:hover,
+.recommendation-card:focus-visible {
+  background: #f3f8e9;
+  border-color: #86a987;
+}
+
+.recommendation-badges {
+  display: flex;
+  gap: 5px;
+}
+
+.recommendation-badge {
+  padding: 2px 6px;
+  color: #f7f3d9;
+  background: #64826b;
+  border-radius: 3px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.similarity-badge {
+  color: #345d4b;
+  background: #d3e6c8;
+}
+
+.recommendation-title {
   color: #345d4b;
   font-weight: 700;
+}
+
+.recommendation-reason {
+  display: block;
+  margin: 0;
+  color: #71847c;
+  font-size: 16px;
 }
 
 .full-button {

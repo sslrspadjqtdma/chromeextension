@@ -5,11 +5,11 @@ description: Web-agotchi(웹서핑으로 키우는 아기 공룡 픽셀 펫, Chr
 
 # Web-agotchi 개발 스킬
 
-이 저장소에서 작업하기 전에 **`AGENTS.md`(개발 규칙)와 `PRD.md`(요구사항, 현재 v1.14)를 먼저 읽는다.** 이 문서는 그 둘을 대신하지 않고, 지금까지 만든 내용과 작업하며 정한 결정·함정을 정리한 것이다. 충돌하면 PRD·AGENTS가 우선한다.
+이 저장소에서 작업하기 전에 **`AGENTS.md`(개발 규칙)와 `PRD.md`(요구사항, 현재 v1.15)를 먼저 읽는다.** 이 문서는 그 둘을 대신하지 않고, 지금까지 만든 내용과 작업하며 정한 결정·함정을 정리한 것이다. 충돌하면 PRD·AGENTS가 우선한다.
 
-## 1. 진행 상황 (2026-12-04 기준)
+## 1. 진행 상황 (2026-12-05 기준)
 
-PRD 10장 일정 기준. `main`에는 진화·포만감 단계까지 들어가 있고, 리포트 단계는 `feat/report`에서 작업 중이다(커밋 전이면 `git status`로 확인).
+PRD 10장 일정 기준. `main`에는 진화·포만감 단계까지 들어가 있으며, 리포트와 추천 단계 구현은 각각 `feat/report`, `feat/recommend`에서 진행했다.
 
 | 단계 | 상태 | 브랜치 |
 |---|---|---|
@@ -21,22 +21,26 @@ PRD 10장 일정 기준. `main`에는 진화·포만감 단계까지 들어가 �
 | 성향 이름, 모드별 idle 기준, 자동 테스트 | 완료 | feat/tracking |
 | 진화 판정, 포만감·간식, 배고픔/굶주림/진화 알림, 알 포만감 유지 | 완료 | feat/tracking → main |
 | 검색어 수집(구글·네이버·다음·유튜브·야후·Bing), 리포트 탭, `summarize()`·일일 요약, 7일 보관, 서브도메인 합치기, AI 도구 분류 | 완료 | feat/report |
-| **말풍선 간격 규칙(FR-24), 큐레이션 추천, 초기화 마무리, README** | **다음 단계** | — |
+| 제목 키워드 수집, 관심사 프로필, 큐레이션 추천·캐시·추천 UI | 완료 | feat/recommend |
+| **말풍선 간격 규칙(FR-24), 초기화 마무리, README** | **다음 단계** | — |
 
-아직 없는 것: `recommender.js`, `data/curated_sites.json`, `data/stopwords.json`, `README.md`, 말풍선 최소 간격(FR-24, `bubble.lastShownAt`은 요약 표시 때만 갱신 중), `RECOMMEND` 처리(지금은 오류 응답), 제목 키워드 수집. P1(위키, 한마디, 쓰다듬기 버프, 채팅·응원단장, 제목 보정, 리포트 카테고리 수정, 검색어 개별 삭제, 고급 말풍선 설정, 팝업 진화 축하 연출)과 P2는 요청 전에는 만들지 않는다.
+아직 없는 것: `README.md`, 말풍선 최소 간격(FR-24, `bubble.lastShownAt`은 요약 표시 때만 갱신 중), 초기화 확인/마무리. P1(위키, 한마디, 쓰다듬기 버프, 채팅·응원단장, 제목 보정, 리포트 카테고리 수정, 검색어 개별 삭제, 고급 말풍선 설정, 팝업 진화 축하 연출)과 P2는 요청 전에는 만들지 않는다.
 
 ## 2. 파일별 책임
 
 | 파일 | 역할 |
 |---|---|
 | `manifest.json` | MV3. 권한 `storage, tabs, idle, alarms, notifications`. `background.js`는 `type: module`. content script는 `sprites.js` → `content.js` 순서. 아이콘 16/48/128 |
-| `background.js` | 서비스 워커. 날씨, 방문 추적·체류 정산, 분류·제외, 검색어, EXP·부화·진화, 포만감, 알림, 일일 요약, 7일 정리, 메시지 처리. `import "./sprites.js"`, `import "./report.js"`로 전역 함수 공유 |
+| `background.js` | 서비스 워커. 날씨, 방문 추적·체류 정산, 분류·제외, 검색어·제목 키워드, EXP·부화·진화, 포만감, 알림, 일일 요약, 큐레이션 추천·캐시, 7일 정리, 메시지 처리 |
+| `recommender.js` | 제목 토큰화, 최근 7일 관심사 프로필, 가중 Jaccard 큐레이션 추천 |
 | `report.js` | 전역 `self.WebagotchiReport`. `summarize(dateKey)`(비동기, storage·데이터 파일을 직접 읽음), 순수 함수 `buildSummary()`, `formatDuration`, `siteKey`/`registrableDomain`, `displayName`, `aggregateDay`, `loadReportData`(messages·names·knownDomains 캐시). background와 popup이 같이 쓴다 |
 | `sprites.js` | 전역 `self.SPRITES`, `self.renderPet()`. 16x16 레이어(몸통 + 눈 4~6행 + 액세서리), 비 오면 20x20 캔버스 + 우산. `resolvePetForm(pet)`, `isRainyWeather(weather, settings)`, `formLabels` |
 | `content.js` | 페이지 펫. Shadow DOM(closed), 내부 `<style>`만. 표정·반응(happy, 진화 연출), `showBubble(text, { link })`, `SHOW_BUBBLE` 수신, 링크는 `OPEN_TAB`, 첫 렌더 후 `PAGE_READY` 전송 |
 | `popup.html/js/css` | 상태/추천/리포트 탭 + 설정 패널. 첫 실행 도시 선택 화면. 열 때 `SETTLE_NOW` → `GET_STATE`, 리포트 탭을 열 때도 `SETTLE_NOW`. 리포트는 `.report-scroll`만 스크롤하고 요약 문장·버튼은 그 밖 |
 | `data/categories.json` | `{ study, watch, trend, community: [도메인], names: { 도메인: 표시 이름 } }`. study에 AI 도구 포함 |
 | `data/sensitive_domains.json` | `{ domains:[] }` 은행·증권·카드·간편결제·`gov.kr`·`go.kr` |
+| `data/curated_sites.json` | 카테고리별 큐레이션 사이트·태그·추천 사유 |
+| `data/stopwords.json` | 제목 키워드 불용어와 사이트명 |
 | `data/messages.json` | `summary.{dayLabels, withSearch, withSearchOnce, withoutSearch, withoutSearchFirst, verbs, comments, empty}` 요약 템플릿 |
 | `sprite-preview.html` | 형태 6 × 표정 4 × 맑음/비 48칸 미리보기(개발용) |
 | `tests/` | Node 내장 `node:test` 자동 테스트. 확장 프로그램은 참조하지 않음 |
@@ -149,7 +153,7 @@ node --test tests/
   - `env.sendMessage(message, sender)`: 팝업·content 메시지. content 메시지는 `{ tab }`을 sender로 넘긴다.
   - `env.bubbleShown`: `false`면 말풍선 표시 실패, `"missing"`이면 content script 없음.
   - 테스트 안에서는 `globalThis.WebagotchiReport`로 report.js 함수를 직접 쓸 수 있다.
-- 현재 44개: 방문 추적 11개(`tracking.test.mjs`), 진화·포만감 16개(`evolution-fullness.test.mjs`), 검색어·리포트·요약·보관 17개(`report.test.mjs`). Node 24에서는 `node --test tests/` (디렉터리)가 실패하므로 `node --test tests/*.test.mjs`로 실행한다.
+- 현재 50개: 방문 추적 11개(`tracking.test.mjs`), 진화·포만감 16개(`evolution-fullness.test.mjs`), 검색어·리포트·요약·보관 17개(`report.test.mjs`), 제목 키워드·관심사·큐레이션 추천 6개(`recommendation.test.mjs`). Node 24에서는 `node --test tests/` (디렉터리)가 실패하므로 `node --test tests/*.test.mjs`로 실행한다.
 - 가짜 시계에서 tick은 마지막 tick + 주기 시점에 온다. "15분 뒤" 같은 검사는 다음 tick이 지나도록 여유(+30초)를 둔다. 정렬 기대값은 동점 처리 규칙까지 맞춘다.
 - 테스트가 실패하면 원인(코드 버그인지 테스트 기대값 문제인지)을 먼저 설명한다. 기존 동작을 바꾸는 수정은 사용자에게 물어본 뒤 한다.
 

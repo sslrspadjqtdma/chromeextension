@@ -365,10 +365,10 @@
     // 간식주기 등 background가 남긴 pet.reaction이 새로 바뀌면 모든 탭이 함께 반응한다.
     const next = changes.pet?.newValue?.reaction;
     const prev = changes.pet?.oldValue?.reaction;
-    const isNewReaction = next && next.expression === "happy" && Number.isFinite(next.at)
+    const isNewReaction = next && ["happy", "recommend"].includes(next.expression) && Number.isFinite(next.at)
       && next.at !== prev?.at && Date.now() - next.at < REACTION_MS;
     if (isNewReaction) {
-      react("happy", { evolve: next.effect === "evolve" });
+      react(next.expression, { evolve: next.effect === "evolve" });
     } else if (changed) {
       render();
     }

@@ -2,6 +2,10 @@
 import "./sprites.js";
 // report.js는 전역(self.WebagotchiReport)에 summarize(dateKey)를 둔다. 팝업 리포트와 같은 문장을 쓰기 위해 공유한다.
 import "./report.js";
+import {
+  extractTitleKeywords,
+  generateRecommendations
+} from "./recommender.js";
 
 const { isRainyWeather } = self.SPRITES;
 const { summarize, loadReportData, siteKey } = self.WebagotchiReport;
@@ -328,10 +332,52 @@ function enqueue(task, context) {
 }
 
 let domainDataPromise;
+let stopwordsPromise;
+let recommendationDataPromise;
 async function loadJson(path) {
   const response = await fetch(chrome.runtime.getURL(path));
   if (!response.ok) throw new Error(`${path}를 읽지 못했습니다(HTTP ${response.status}).`);
   return response.json();
+}
+
+function loadTitleStopwords() {
+  stopwordsPromise ??= loadJson("data/stopwords.json").then((data) => {
+    if (!Array.isArray(data?.stopwords) || data.stopwords.some((word) => typeof word !== "string")) {
+      throw new Error("stopwords.json의 stopwords 목록이 올바르지 않습니다.");
+    }
+    return data.stopwords;
+  }).catch((error) => {
+    stopwordsPromise = undefined;
+    throw error;
+  });
+  return stopwordsPromise;
+}
+
+function loadRecommendationData() {
+  recommendationDataPromise ??= Promise.all([
+    loadJson("data/curated_sites.json"),
+    loadJson("data/categories.json"),
+    loadTitleStopwords()
+  ]).then(([curatedSites, categories, stopwords]) => {
+    if (!Array.isArray(curatedSites)) throw new Error("curated_sites.json은 배열이어야 합니다.");
+    const invalidSite = curatedSites.find((site) => {
+      if (!site || typeof site.title !== "string" || !site.title.trim()
+        || !["study", "watch", "trend", "community"].includes(site.category)
+        || !Array.isArray(site.tags) || site.tags.some((tag) => typeof tag !== "string")
+        || typeof site.reason !== "string") return true;
+      try {
+        return new URL(site.url).protocol !== "https:";
+      } catch {
+        return true;
+      }
+    });
+    if (invalidSite) throw new Error("curated_sites.json 항목의 형식이 올바르지 않습니다.");
+    return { curatedSites, names: categories?.names ?? {}, stopwords };
+  }).catch((error) => {
+    recommendationDataPromise = undefined;
+    throw error;
+  });
+  return recommendationDataPromise;
 }
 // 확장 프로그램에 포함된 고정 데이터라 실행 중에 한 번만 읽는다. 실패하면 다음 이벤트에서 다시 시도한다.
 function loadDomainData() {
@@ -421,10 +467,41 @@ function normalizePet(pet) {
 
 function dayRecord(daily, dateKey) {
   const record = daily[dateKey];
-  if (record && typeof record === "object" && record.sites && typeof record.sites === "object") return record;
+  if (record && typeof record === "object" && record.sites && typeof record.sites === "object") {
+    if (!record.titleKeywords || typeof record.titleKeywords !== "object" || Array.isArray(record.titleKeywords)) {
+      record.titleKeywords = {};
+    }
+    return record;
+  }
   const base = record && typeof record === "object" ? record : {};
   daily[dateKey] = { searches: {}, titleKeywords: {}, chatCount: 0, ...base, sites: {} };
   return daily[dateKey];
+}
+
+function recordTitleKeywords(daily, dateKey, title, stopwords) {
+  const keywords = extractTitleKeywords(title, stopwords);
+  if (keywords.length === 0) return false;
+  const counts = dayRecord(daily, dateKey).titleKeywords;
+  for (const keyword of keywords) counts[keyword] = (Number(counts[keyword]) || 0) + 1;
+  const ranked = Object.entries(counts)
+    .sort(([left, leftCount], [right, rightCount]) => (Number(rightCount) - Number(leftCount)) || left.localeCompare(right));
+  for (const [keyword] of ranked.slice(50)) delete counts[keyword];
+  return true;
+}
+
+async function collectTitleKeywords(tab, title) {
+  if (!tab?.active || typeof title !== "string" || title.length === 0) return;
+  const [domainData, stopwords, stored] = await Promise.all([
+    loadDomainData(),
+    loadTitleStopwords(),
+    chrome.storage.local.get(["daily", "settings"])
+  ]);
+  const settings = { ...DEFAULT_STATE.settings, ...(stored.settings || {}) };
+  if (!classifyTab(tab, domainData, settings).domain) return;
+  const daily = stored.daily && typeof stored.daily === "object" ? stored.daily : {};
+  if (recordTitleKeywords(daily, localDateKey(Date.now()), title, stopwords)) {
+    await chrome.storage.local.set({ daily });
+  }
 }
 
 function siteRecord(daily, dateKey, domain, category) {
@@ -899,7 +976,29 @@ async function handleMessage(message, sender) {
   }
 
   if (message.type === "RECOMMEND") {
-    throw new Error("추천 기능은 아직 연결되지 않았습니다.");
+    return enqueue(async () => {
+      const state = await getState();
+      const data = await loadRecommendationData();
+      const now = Date.now();
+      const result = generateRecommendations({
+        daily: state.daily,
+        curatedSites: data.curatedSites,
+        names: data.names,
+        stopwords: data.stopwords,
+        now
+      });
+      const recommendation = {
+        generatedAt: now,
+        basis: result.basis,
+        items: result.items
+      };
+      const pet = {
+        ...normalizePet(state.pet),
+        reaction: { expression: "recommend", at: now }
+      };
+      await chrome.storage.local.set({ recommendation, pet });
+      return { ok: true, state: { recommendation, pet } };
+    }, "추천 생성");
   }
 
   throw new Error(`지원하지 않는 요청입니다: ${message.type}`);
@@ -958,7 +1057,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (!tab.active) return;
   if (changeInfo.url) {
     enqueueSync({ reason: "navigated", navigatedTabId: tabId });
-  } else if (Object.hasOwn(changeInfo, "audible")) {
+  }
+  if (Object.hasOwn(changeInfo, "title")) {
+    enqueue(() => collectTitleKeywords(tab, changeInfo.title), "페이지 제목 키워드 수집");
+  }
+  if (!changeInfo.url && !Object.hasOwn(changeInfo, "title") && Object.hasOwn(changeInfo, "audible")) {
     enqueueSync({ reason: "audible" });
   }
 });

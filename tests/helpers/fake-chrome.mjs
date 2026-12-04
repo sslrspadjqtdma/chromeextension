@@ -179,6 +179,12 @@ export function createEnv({ start = new Date(2026, 11, 4, 10, 0, 0).getTime(), s
     await flush();
   };
 
+  env.updateTitle = async (title) => {
+    env.tab = { ...env.tab, title };
+    env.listeners.updated.forEach((listener) => listener(env.tab.id, { title }, clone(env.tab)));
+    await flush();
+  };
+
   env.switchTab = async (tab) => {
     env.tab = { ...env.tab, ...tab };
     env.listeners.activated.forEach((listener) => listener({ tabId: env.tab.id, windowId: env.tab.windowId }));

@@ -1,0 +1,24 @@
+{
+  "stopwords": [
+    "about", "after", "all", "also", "and", "are", "article", "blog", "browse", "by", "community", "content",
+    "for", "from", "guide", "home", "how", "into", "its", "latest", "more", "new", "news", "not", "official",
+    "page", "post", "read", "search", "site", "the", "this", "today", "tutorial", "web", "what", "with", "www",
+    "youtube", "유튜브", "네이버", "naver", "치지직", "chzzk", "네이버tv", "navertv", "깃허브", "github", "gitlab",
+    "mozilla", "mdn", "react", "velog", "인프런", "inflearn", "프로그래머스", "programmers", "위키독스", "wikidocs",
+    "freecodecamp", "free", "code", "camp", "python", "넷플릭스", "netflix", "티빙", "tving", "웨이브", "wavve",
+    "쿠팡플레이", "coupangplay", "soop", "라프텔", "laftel", "디즈니", "disney", "쿠팡", "coupang", "무신사",
+    "musinsa", "29cm", "컬리", "kurly", "오늘의집", "ohou", "지그재그", "zigzag", "g마켓", "gmarket", "ssg",
+    "와디즈", "wadiz", "디시인사이드", "dcinside", "에펨코리아", "fmkorea", "더쿠", "theqoo", "루리웹",
+    "ruliweb", "클리앙", "clien", "뽐뿌", "ppomppu", "인벤", "inven", "reddit", "레딧", "cafe", "카페",
+    "11st", "11번가", "acmicpc", "백준", "leetcode", "노마드코더", "nomadcoders", "nodejs", "claude",
+    "chatgpt", "openai", "gemini", "google", "perplexity", "copilot", "microsoft", "notebooklm", "뤼튼",
+    "wrtn", "poe", "deepl", "papago", "다음", "daum", "연합뉴스", "yna", "조선일보", "chosun", "한겨레",
+    "hani", "중앙일보", "joongang", "아프리카tv", "afreecatv", "트위치", "twitch", "왓챠", "watcha",
+    "디즈니플러스", "disneyplus", "디즈니", "disney", "옥션", "auction", "스마트스토어", "smartstore",
+    "네이버쇼핑", "shopping", "블로그", "blog", "마이리얼트립", "myrealtrip", "트리플", "triple", "야놀자",
+    "yanolja", "여기어때", "yeogi", "아고다", "agoda", "에어비앤비", "airbnb", "에브리타임", "everytime",
+    "보배드림", "bobaedream", "인스티즈", "instiz", "인스타그램", "instagram", "스레드", "threads",
+    "페이스북", "facebook", "야후", "yahoo", "bing", "stack", "overflow", "stackoverflow", "w3schools",
+    "wikipedia", "위키백과", "node", "js", "tv", "x"
+  ]
+}

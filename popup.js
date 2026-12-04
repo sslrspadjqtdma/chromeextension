@@ -355,16 +355,33 @@ function renderRecommendations() {
     }
     if (url.protocol !== "https:") continue;
 
-    const card = document.createElement("article");
+    const card = document.createElement("button");
+    card.type = "button";
     card.className = "recommendation-card";
-    const link = document.createElement("a");
-    link.href = url.href;
-    link.target = "_blank";
-    link.rel = "noreferrer";
-    link.textContent = item.title;
-    const reason = document.createElement("p");
-    reason.textContent = typeof item.reason === "string" ? item.reason : "";
-    card.append(link, reason);
+    card.addEventListener("click", async () => {
+      try {
+        await chrome.tabs.create({ url: url.href });
+      } catch (error) {
+        showMessage(error.message || "추천 사이트를 열지 못했습니다.", true);
+      }
+    });
+    const badges = document.createElement("span");
+    badges.className = "recommendation-badges";
+    const source = document.createElement("span");
+    source.className = "recommendation-badge";
+    source.textContent = "큐레이션";
+    const similarity = document.createElement("span");
+    similarity.className = "recommendation-badge similarity-badge";
+    const percent = Number.isFinite(item.similarity) ? Math.max(0, Math.min(100, Math.round(item.similarity))) : 0;
+    similarity.textContent = `${percent}%`;
+    badges.append(source, similarity);
+    const title = document.createElement("span");
+    title.className = "recommendation-title";
+    title.textContent = item.title;
+    const reason = document.createElement("span");
+    reason.className = "recommendation-reason";
+    reason.textContent = `↳ 추천 사유: ${typeof item.reason === "string" ? item.reason : ""}`;
+    card.append(badges, title, reason);
     list.append(card);
   }
 }
@@ -567,6 +584,7 @@ async function exploreSites() {
   try {
     const result = await requestBackground("RECOMMEND");
     if (result.state) mergeState(result.state);
+    showExpression("recommend");
   } catch (error) {
     byId("recommendation-message").textContent = error.message || "추천을 불러오지 못했습니다.";
   }

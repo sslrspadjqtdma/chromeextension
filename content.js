@@ -53,6 +53,7 @@
       .pet:focus-visible { outline: 2px solid #5a3a2a; outline-offset: 2px; }
       .pet svg { display: block; }
       .pet.is-happy { animation: wa-jump .5s ease-out 3; }
+      .pet.is-evolving { animation: wa-evolve .6s steps(6) 4; }
       .pet.is-sad { animation: wa-float 5s ease-in-out infinite; }
 
       .heart {
@@ -119,11 +120,17 @@
 
       @keyframes wa-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
       @keyframes wa-jump { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-12px); } }
+      @keyframes wa-evolve {
+        0%, 100% { transform: translateY(0); opacity: 1; filter: brightness(1); }
+        25% { opacity: .15; }
+        50% { transform: translateY(-14px); opacity: 1; filter: brightness(1.8); }
+        75% { opacity: .15; }
+      }
       @keyframes wa-heart { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-22px); } }
       @keyframes wa-heart-down { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(22px); } }
       @keyframes wa-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
-        .pet, .pet.is-happy, .pet.is-sad, .heart, .bubble { animation: none; }
+        .pet, .pet.is-happy, .pet.is-sad, .pet.is-evolving, .heart, .bubble { animation: none; }
       }
     </style>
     <div class="wrap">
@@ -220,7 +227,8 @@
   // ---------- 반응 ----------
 
   // happy 반응: 아기 이상은 표정 + 점프 + 하트, 알은 renderPet의 좌우 흔들림으로 대신한다.
-  function react(expression) {
+  // evolve: 진화 연출(깜빡임 + 점프). background가 pet.reaction.effect = "evolve"로 알린다.
+  function react(expression, { evolve = false } = {}) {
     reaction = { expression, until: Date.now() + REACTION_MS };
     clearTimeout(reactionTimer);
     reactionTimer = setTimeout(() => {
@@ -231,6 +239,15 @@
 
     const form = resolvePetForm(view.pet);
     if (expression !== "happy" || form === "egg" || isStarving() || !host.isConnected) return;
+
+    if (evolve) {
+      petButton.classList.remove("is-happy", "is-evolving");
+      void petButton.offsetWidth;
+      petButton.classList.add("is-evolving");
+      petButton.addEventListener("animationend", () => petButton.classList.remove("is-evolving"), { once: true });
+      setTimeout(() => petButton.classList.remove("is-evolving"), REACTION_MS); // 애니메이션 꺼진 환경 대비
+      return;
+    }
 
     petButton.classList.remove("is-happy");
     void petButton.offsetWidth; // 연속 클릭 시 점프 애니메이션을 다시 시작
@@ -351,7 +368,7 @@
     const isNewReaction = next && next.expression === "happy" && Number.isFinite(next.at)
       && next.at !== prev?.at && Date.now() - next.at < REACTION_MS;
     if (isNewReaction) {
-      react("happy");
+      react("happy", { evolve: next.effect === "evolve" });
     } else if (changed) {
       render();
     }

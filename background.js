@@ -240,15 +240,37 @@ const SENSITIVE_URL_KEYWORDS = ["login", "signin", "checkout", "payment"];
 const TICK_ALARM = "tick";
 const HATCH_VISITS_NEEDED = 3;
 const HATCH_TEXT = "알에서 나왔어!! 반가워, 크앙!!!";
+const HUNGER_TEXT = "배고파!! 간식 줘, 크앙!!";
+const STARVING_TEXT = "배고파서 힘이 없어... 크앙!!";
+const EVOLVE_TEXTS = {
+  developer: "공부를 열심히 해서 개발자가 됐어!! 크앙!!!",
+  streamer: "영상을 많이 봐서 스트리머가 됐어!! 크앙!!!",
+  explorer: "여기저기 구경해서 탐험가가 됐어!! 크앙!!!"
+};
 const VISIT_EXP_COOLDOWN_MS = 30 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const FULLNESS_STEP = 5;
+const HUNGER_THRESHOLD = 50;
+// 포만감은 lastFullnessCalcAt 기준 경과 시간으로 줄인다. 한 번에 반영하는 경과 시간은 tick 주기의 3배까지로 제한해,
+// 브라우저 시작 직후 onStartup보다 다른 이벤트가 먼저 처리되거나 절전으로 알람이 멈춘 경우 크게 줄지 않게 한다.
+const FULLNESS_MAX_GAP_TICKS = 3;
 // 이벤트 사이 정산 한 번에 더할 수 있는 최대 시간. tick(1분)이 보조 정산하므로 정상이라면 넘지 않는다.
 // 절전·알람 지연 등으로 이벤트가 끊겼을 때 시간이 과하게 쌓이는 것을 막는다.
 const MAX_SETTLE_MS = 15 * 60 * 1000;
 const RULES = {
   // idleSec: 일반은 5분(글을 읽는 동안 입력이 없어도 공부 시간이 잘리지 않게), Fast Mode는 시연용 60초
-  normal: { visitExp: 2, streakMs: 10 * 60 * 1000, streakExp: 3, tickMin: 1, idleSec: 300 },
-  fast: { visitExp: 20, streakMs: 60 * 1000, streakExp: 30, tickMin: 0.5, idleSec: 60 }
+  // hungerStepMs: 이 시간마다 포만감 -5% (일반 15분, Fast Mode 1분 30초)
+  normal: { visitExp: 2, streakMs: 10 * 60 * 1000, streakExp: 3, tickMin: 1, idleSec: 300, hungerStepMs: 15 * 60 * 1000 },
+  fast: { visitExp: 20, streakMs: 60 * 1000, streakExp: 30, tickMin: 0.5, idleSec: 60, hungerStepMs: 90 * 1000 }
 };
+
+// 진화 판정 규칙(PRD FR-9). 위에서부터 처음 맞는 형태가 된다.
+// P1-4 응원단장은 developer와 streamer 사이에 { form: "cheerleader", when: (t) => t.chatCount >= CHAT_THRESHOLD }로 끼워 넣는다.
+const EVOLUTION_RULES = [
+  { form: "developer", when: (traits) => traits.intelligence >= traits.interest },
+  { form: "streamer", when: (traits) => traits.watchMs >= traits.trendMs },
+  { form: "explorer", when: () => true }
+];
 
 // storage를 읽고-고치고-쓰는 작업이 겹치지 않도록 한 줄로 세운다(메모리 큐일 뿐, 상태는 storage에 있다).
 let workQueue = Promise.resolve();
@@ -372,6 +394,76 @@ function grantExp(pet, amount) {
   return true;
 }
 
+// ---------- 포만감 ----------
+
+/**
+ * lastFullnessCalcAt 이후 경과 시간만큼 포만감을 줄이고, 처음 넘은 경계(50% 이하, 0%)를 돌려준다.
+ * resetClock: 브라우저 시작 때 꺼져 있던 시간을 빼기 위해 기준 시각만 지금으로 맞춘다.
+ * lastSyncAt: 직전 정산 시각(session.lastActiveAt). 그 뒤로 tick 주기의 3배 넘게 아무 이벤트가 없었다면
+ *             넘친 시간은 브라우저가 꺼져 있었거나 절전 중이었던 것으로 보고 빼 준다.
+ */
+function applyFullnessDecay(pet, now, rules, { resetClock = false, lastSyncAt = 0 } = {}) {
+  if (!Number.isFinite(pet.fullness)) pet.fullness = DEFAULT_STATE.pet.fullness;
+  if (resetClock || !(pet.lastFullnessCalcAt > 0) || pet.lastFullnessCalcAt > now) {
+    pet.lastFullnessCalcAt = now;
+    return null;
+  }
+
+  const maxGap = rules.tickMin * 60 * 1000 * FULLNESS_MAX_GAP_TICKS;
+  if (lastSyncAt > 0 && now - lastSyncAt > maxGap) {
+    pet.lastFullnessCalcAt = Math.min(now, pet.lastFullnessCalcAt + (now - lastSyncAt - maxGap));
+  }
+  const steps = Math.floor((now - pet.lastFullnessCalcAt) / rules.hungerStepMs);
+  pet.lastFullnessCalcAt += steps * rules.hungerStepMs; // 다음 감소까지 남은 시간은 유지
+  if (steps === 0 || pet.fullness <= 0) return null;
+
+  pet.fullness = Math.max(0, pet.fullness - steps * FULLNESS_STEP);
+  if (pet.fullness <= 0 && !pet.starvingNotified) {
+    pet.starvingNotified = true;
+    pet.hungerNotified = true; // 한 번에 0이 됐으면 배고픔 알림은 건너뛴다
+    return "starving";
+  }
+  if (pet.fullness <= HUNGER_THRESHOLD && !pet.hungerNotified) {
+    pet.hungerNotified = true;
+    return "hunger";
+  }
+  return null;
+}
+
+// ---------- 진화 ----------
+
+// 최근 7일(오늘 포함, 로컬 날짜) 카테고리별 체류 시간과 지능·흥미 비율(PRD FR-8)
+function recentTraits(daily, now) {
+  const totals = { study: 0, watch: 0, trend: 0, community: 0 };
+  for (let offset = 0; offset < 7; offset += 1) {
+    const sites = daily[localDateKey(now - offset * DAY_MS)]?.sites ?? {};
+    for (const site of Object.values(sites)) {
+      if (Object.hasOwn(totals, site?.category)) totals[site.category] += Number(site.dwellMs) || 0;
+    }
+  }
+  const tracked = totals.study + totals.watch + totals.trend + totals.community;
+  const intelligence = tracked > 0 ? totals.study / tracked : 0.5;
+  return { intelligence, interest: 1 - intelligence, watchMs: totals.watch, trendMs: totals.trend };
+}
+
+function judgeEvolution(traits) {
+  return EVOLUTION_RULES.find((rule) => rule.when(traits)).form;
+}
+
+/**
+ * 레벨이 10의 배수(10, 20, …)를 처음 넘을 때 한 번 판정한다. 한 번에 여러 레벨이 올라도 판정은 한 번이다.
+ * 형태가 바뀌었을 때만 새 형태를 돌려주고, 같으면 조용히 유지한다(null).
+ */
+function maybeEvolve(pet, daily, now) {
+  const milestone = Math.floor(pet.level / 10) * 10;
+  if (!isHatched(pet) || milestone < 10 || milestone <= (Number(pet.lastJudgedLevel) || 0)) return null;
+  pet.lastJudgedLevel = milestone;
+  const form = judgeEvolution(recentTraits(daily, now));
+  if (form === pet.form) return null;
+  pet.form = form;
+  return form;
+}
+
 function countingFor(session, focused) {
   if (!focused || !session.domain || session.idleState === "locked") return false;
   return session.idleState === "active" || (session.idleState === "idle" && session.audible === true);
@@ -395,6 +487,9 @@ async function syncSession({ reason, idleState, navigatedTabId }) {
   const pet = normalizePet(stored.pet);
   const petBefore = JSON.stringify(pet);
   let hatchedNow = false;
+
+  // 0. 포만감: 경과 시간만큼 감소(EXP 지급 전에 계산해야 0%일 때 EXP가 멈춘다). 브라우저 시작이면 기준 시각만 맞춤
+  const hungerEvent = applyFullnessDecay(pet, now, rules, { resetClock: reason === "startup", lastSyncAt: prev.lastActiveAt });
 
   // 1. 이전 상태로 경과 시간 정산
   if (reason !== "startup" && prev.counting && prev.domain && prev.lastActiveAt > 0) {
@@ -472,12 +567,27 @@ async function syncSession({ reason, idleState, navigatedTabId }) {
     }
   }
 
+  // 6. 진화: 레벨 10의 배수를 처음 넘었으면 최근 7일 성향으로 한 번 판정
+  const evolvedTo = maybeEvolve(pet, daily, now);
+
   const update = { session, daily };
   if (JSON.stringify(pet) !== petBefore) update.pet = pet;
   await chrome.storage.local.set(update);
 
+  const tabId = session.activeTabId;
+  const fail = (what) => (error) => console.error(`${what}을 보내지 못했습니다.`, error);
   if (hatchedNow) {
-    celebrateHatch(session.activeTabId, settings).catch((error) => console.error("부화 축하를 보내지 못했습니다.", error));
+    announce({ notificationId: "web-agotchi-hatch", text: HATCH_TEXT, tabId, settings, reaction: { expression: "happy" } })
+      .catch(fail("부화 축하"));
+  }
+  if (evolvedTo) {
+    announce({ notificationId: "web-agotchi-evolve", text: EVOLVE_TEXTS[evolvedTo], tabId, settings, reaction: { expression: "happy", effect: "evolve" } })
+      .catch(fail("진화 알림"));
+  }
+  if (hungerEvent === "hunger") {
+    announce({ notificationId: "web-agotchi-hunger", text: HUNGER_TEXT, tabId, settings }).catch(fail("배고픔 알림"));
+  } else if (hungerEvent === "starving") {
+    announce({ notificationId: "web-agotchi-starving", text: STARVING_TEXT, tabId, settings }).catch(fail("굶주림 알림"));
   }
   return session;
 }
@@ -516,21 +626,27 @@ async function sendBubbleWithRetry(tabId, text) {
   return false; // content script가 없는 페이지 등: 말풍선은 버린다
 }
 
-// 부화 순간: 알림 1회 + (활성 탭 준비 후) 모든 탭 happy 반응 + 활성 탭 말풍선
-async function celebrateHatch(tabId, settings) {
-  chrome.notifications.create("web-agotchi-hatch", {
+/**
+ * 부화·진화·배고픔·굶주림 공통: 알림 1회 + (활성 탭 준비 후) 모든 탭 반응 + 활성 탭 말풍선.
+ * 조용히 모드면 말풍선만 생략한다(PRD FR-24). 진화·굶주림은 말풍선 간격과 관계없이 바로 띄운다.
+ * reaction: pet.reaction에 기록할 반응(예: { expression: "happy", effect: "evolve" }). 없으면 반응 없음
+ */
+async function announce({ notificationId, text, tabId, settings, reaction }) {
+  chrome.notifications.create(notificationId, {
     type: "basic",
     iconUrl: chrome.runtime.getURL("images/icon128.png"),
     title: "Web-agotchi",
-    message: HATCH_TEXT
-  }).catch((error) => console.error("부화 알림을 보내지 못했습니다.", error));
+    message: text
+  }).catch((error) => console.error("알림을 보내지 못했습니다.", error));
 
   if (tabId) await waitForTabReady(tabId);
-  await enqueue(async () => {
-    const { pet } = await chrome.storage.local.get("pet");
-    await chrome.storage.local.set({ pet: { ...normalizePet(pet), reaction: { expression: "happy", at: Date.now() } } });
-  }, "부화 반응 저장");
-  if (tabId && !settings.quietMode) await sendBubbleWithRetry(tabId, HATCH_TEXT);
+  if (reaction) {
+    await enqueue(async () => {
+      const { pet } = await chrome.storage.local.get("pet");
+      await chrome.storage.local.set({ pet: { ...normalizePet(pet), reaction: { ...reaction, at: Date.now() } } });
+    }, "펫 반응 저장");
+  }
+  if (tabId && !settings.quietMode) await sendBubbleWithRetry(tabId, text);
 }
 
 async function ensureTickAlarm(fastMode) {
@@ -566,18 +682,23 @@ async function ensureTickAlarmFromSettings() {
 
 async function feedPet() {
   const state = await getState();
-  const fullness = state.pet.fullness;
-  if (typeof fullness !== "number" || !Number.isFinite(fullness)) {
+  if (typeof state.pet?.fullness !== "number" || !Number.isFinite(state.pet.fullness)) {
     throw new Error("저장된 포만감 정보가 올바르지 않습니다.");
   }
 
-  const pet = {
-    ...state.pet,
-    fullness: Math.min(100, fullness + 15),
-    hungerNotified: false,
-    starvingNotified: false,
-    reaction: { expression: "happy", at: Date.now() }
-  };
+  // 먹기 전에 그동안 줄어든 만큼 먼저 반영한다
+  const now = Date.now();
+  const pet = normalizePet(state.pet);
+  const rules = state.settings?.fastMode ? RULES.fast : RULES.normal;
+  // 간식을 주는 순간에 경계를 지났다면 배고픔·굶주림 알림은 보내지 않는다(사용자가 이미 간식을 주고 있음).
+  applyFullnessDecay(pet, now, rules, { lastSyncAt: state.session?.lastActiveAt ?? 0 });
+  pet.fullness = Math.min(100, pet.fullness + 15);
+  // 50% 위로 회복됐을 때만 알림 플래그를 초기화한다(PRD FR-12)
+  if (pet.fullness > HUNGER_THRESHOLD) {
+    pet.hungerNotified = false;
+    pet.starvingNotified = false;
+  }
+  pet.reaction = { expression: "happy", at: now };
   await chrome.storage.local.set({ pet });
   return { ok: true, pet };
 }

@@ -104,7 +104,7 @@ web-agotchi/
     hungerNotified: false,
     starvingNotified: false,
     lastJudgedLevel: 0,
-    reaction: { expression: "", at: 0 } // 일시 반응(간식주기 시 "happy"). 모든 탭이 storage.onChanged로 감지해 3초간 반응
+    reaction: { expression: "", at: 0 } // 일시 반응(간식주기·부화 "happy", 진화는 effect: "evolve" 추가). 모든 탭이 storage.onChanged로 감지해 3초간 반응
     // P1-3에서만 추가: buffUntil, buffCooldownUntil
   },
   daily: {

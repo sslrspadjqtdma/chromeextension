@@ -185,7 +185,7 @@ function renderStatus() {
   byId("fullness-label").textContent = String(fullness);
   byId("fullness-meter").style.width = `${fullness}%`;
   byId("fullness-message").textContent = fullness === 0
-    ? "배고파서 힘이 없어... 크앙??"
+    ? "배고파서 힘이 없어... 크앙!!"
     : fullness <= 50 ? "간식이 필요해!! 크앙!!" : "배가 든든해!! 크앙!!";
   byId("trait-label").textContent = traitLabel(form, traitPercent);
   byId("intelligence-label").textContent = `${intelligence}%`;

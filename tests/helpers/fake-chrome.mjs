@@ -125,7 +125,7 @@ export function createEnv({ start = new Date(2026, 11, 4, 10, 0, 0).getTime(), s
       onStateChanged: { addListener: (listener) => env.listeners.idle.push(listener) }
     },
     notifications: {
-      async create(id, options) { env.notifications.push(options.message); return id; }
+      async create(id, options) { env.notifications.push({ id, ...options }); return id; }
     }
   };
 
@@ -206,6 +206,20 @@ export function createEnv({ start = new Date(2026, 11, 4, 10, 0, 0).getTime(), s
   env.setSettings = async (patch) => {
     await env.chrome.storage.local.set({ settings: { ...env.store.settings, ...patch } });
     await flush(40);
+  };
+
+  // 팝업처럼 background에 메시지를 보내고 응답을 받는다(FEED, SETTLE_NOW 등).
+  env.sendMessage = async (message) => {
+    const response = await new Promise((resolve) => {
+      env.listeners.message.forEach((listener) => listener(message, {}, resolve));
+    });
+    await flush();
+    return response;
+  };
+
+  env.fireStartup = async () => {
+    env.listeners.startup.forEach((listener) => listener());
+    await flush(60);
   };
 
   env.fireTick = async () => {

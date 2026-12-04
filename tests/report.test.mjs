@@ -107,7 +107,7 @@ test("S5. summarize 문장: 검색어 있음·없음·기록 없음, 오늘/어�
   const { summarize, buildSummary, loadReportData } = globalThis.WebagotchiReport;
 
   assert.equal(await summarize(YESTERDAY), "어제는 GitHub에서 2시간 공부했어!! 'react'를 5번이나 검색했어, 크앙!!");
-  assert.equal(await summarize(TODAY), "오늘은 유튜브에서 3시간 5분 봤어!! 재밌었겠다, 크앙!!", "검색어 없음: 가장 많은 카테고리 한마디");
+  assert.equal(await summarize(TODAY), "오늘은 유튜브에서 3시간 5분 봤어!! 재밌었겠다, 크앙!!", "검색어 없음: 1위 사이트 카테고리 뒷반응");
   assert.equal(await summarize(localDateKey(START - 3 * DAY)), null, "기록 없음");
 
   const { messages, names } = await loadReportData();
@@ -145,6 +145,38 @@ test("S5-1. 요약 동사와 뒷반응은 가장 오래 머문 사이트 카테�
   assert.equal(summary("coupang.com", "trend", 20 * MINUTE), "어제는 쿠팡에서 20분 구경했어!! 좋은 거 찾았어?? 크앙!!");
   assert.equal(summary("fmkorea.com", "community", 30 * MINUTE), "어제는 에펨코리아에서 30분 수다 떨었어!! 재밌는 얘기 많았어?? 크앙!!");
   assert.equal(summary("google.com", "etc", 10 * MINUTE), "어제는 구글에서 10분 돌아다녔어!! 바빴구나, 크앙!!");
+
+  // 카테고리 합계는 watch가 더 많아도 뒷반응은 1위 사이트(study)를 따른다
+  const mixed = buildSummary(YESTERDAY, {
+    daily: {
+      [YESTERDAY]: dayRecord({
+        "github.com": site("study", 2 * HOUR),
+        "youtube.com": site("watch", 90 * MINUTE),
+        "chzzk.naver.com": site("watch", 90 * MINUTE)
+      })
+    },
+    messages,
+    names,
+    todayKey: TODAY
+  });
+  assert.equal(mixed, "어제는 GitHub에서 2시간 공부했어!! 대단한걸, 크앙!!");
+});
+
+test("S5-2. 검색어 없는 요약이 60자를 넘으면 뒷반응 문장만 빼고, 첫 문장이 맞으면 사이트 이름은 그대로", async () => {
+  await boot();
+  const { buildSummary, loadReportData } = globalThis.WebagotchiReport;
+  const { messages, names } = await loadReportData();
+  const domain = `${"y".repeat(30)}.com`; // 뒷반응 포함 71자, 첫 문장만 57자
+  const text = buildSummary(YESTERDAY, {
+    daily: { [YESTERDAY]: dayRecord({ [domain]: site("community", 30 * MINUTE) }) },
+    messages,
+    names,
+    todayKey: TODAY
+  });
+  assert.equal(text, `어제는 ${domain}에서 30분 수다 떨었어, 크앙!!`);
+  assert.ok(text.length <= 60, `60자 이내: ${text.length}자`);
+  assert.ok(!text.includes("…"), "사이트 이름은 줄이지 않음");
+  assert.ok(!text.includes("재밌는 얘기"), "뒷반응 문장 생략");
 });
 
 // ---------- 자동 일일 요약 ----------

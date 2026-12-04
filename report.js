@@ -142,10 +142,11 @@
 
   /**
    * 요약 문장을 만든다(순수 함수). 기록이 없으면 null.
-   * 가장 오래 머문 사이트 + 가장 많이 검색한 키워드(없으면 가장 많은 카테고리 한마디).
+   * 가장 오래 머문 사이트 + 가장 많이 검색한 키워드(없으면 그 사이트 카테고리의 뒷반응).
+   * 60자를 넘으면 검색어를 "…"로 줄이고, 검색어가 없으면 뒷반응 문장을 먼저 뺀 뒤 사이트 이름을 줄인다.
    */
   function buildSummary(dateKey, { daily, messages, names, todayKey, knownDomains }) {
-    const { sites, searches, categoryMs } = aggregateDay(daily?.[dateKey], { knownDomains });
+    const { sites, searches } = aggregateDay(daily?.[dateKey], { knownDomains });
     if (sites.length === 0) return null;
 
     const templates = messages.summary;
@@ -168,10 +169,10 @@
       if (text) return text;
     }
 
-    const topCategory = CATEGORY_ORDER.reduce((best, category) => (categoryMs[category] > categoryMs[best] ? category : best), top.category);
+    // 뒷반응도 동사와 같이 가장 오래 머문 사이트의 카테고리를 따른다(PRD v1.14 FR-22)
     const fullSummary = fill(templates.withoutSearch, {
       ...base,
-      comment: templates.comments[topCategory]
+      comment: templates.comments?.[top.category] ?? templates.comments?.etc ?? ""
     });
     if (fullSummary.length <= SUMMARY_MAX_LENGTH) return fullSummary;
 

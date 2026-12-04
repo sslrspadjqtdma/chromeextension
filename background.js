@@ -404,7 +404,8 @@ function grantExp(pet, amount) {
  */
 function applyFullnessDecay(pet, now, rules, { resetClock = false, lastSyncAt = 0 } = {}) {
   if (!Number.isFinite(pet.fullness)) pet.fullness = DEFAULT_STATE.pet.fullness;
-  if (resetClock || !(pet.lastFullnessCalcAt > 0) || pet.lastFullnessCalcAt > now) {
+  // 알(Lv.0)은 포만감이 줄지 않고 배고픔·굶주림 알림과 말풍선도 없다. 부화 순간 100%로 다시 시작한다(PRD FR-12).
+  if (resetClock || !isHatched(pet) || !(pet.lastFullnessCalcAt > 0) || pet.lastFullnessCalcAt > now) {
     pet.lastFullnessCalcAt = now;
     return null;
   }
@@ -559,6 +560,11 @@ async function syncSession({ reason, idleState, navigatedTabId }) {
           pet.form = "baby";
           pet.level = 1;
           pet.exp = 0;
+          // 포만감은 부화 시각부터 100%로 시작해 줄어든다
+          pet.fullness = 100;
+          pet.lastFullnessCalcAt = now;
+          pet.hungerNotified = false;
+          pet.starvingNotified = false;
           hatchedNow = true;
         }
       } else if (now - lastVisitAt >= VISIT_EXP_COOLDOWN_MS) {

@@ -205,6 +205,33 @@ test("F4. 포만감 0%면 EXP가 멈춘다 (방문·연속 체류 모두)", asyn
   assert.ok(env.site("velog.io").dwellMs > 0, "방문 기록과 체류 시간은 계속 쌓임");
 });
 
+test("F6. 알 상태에서는 포만감 유지, 부화 후부터 감소", async () => {
+  const egg = pet({ form: "egg", level: 0, exp: 0, hatchVisits: [], fullness: 55 });
+  const env = await boot({ fastMode: true, petState: egg });
+
+  await env.navigate("https://example.com/"); // etc: 부화에 안 셈
+  await env.stay(10 * MINUTE, { active: true }); // Fast면 6단계(-30%)가 줄었을 시간
+  assert.equal(env.store.pet.fullness, 55, "알은 포만감이 줄지 않음");
+  assert.equal(env.notifications.length, 0, "알은 배고픔 알림 없음");
+  assert.equal(bubblesWith(env, TEXT.hunger).length + bubblesWith(env, TEXT.starving).length, 0, "알은 배고픔·굶주림 말풍선 없음");
+
+  await env.navigate("https://github.com/");
+  await env.navigate("https://www.youtube.com/");
+  await env.navigate("https://www.naver.com/");
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const hatchedAt = env.clock;
+  assert.equal(env.store.pet.level, 1, "부화");
+  assert.equal(env.store.pet.fullness, 100, "부화 순간 100%");
+  assert.equal(env.store.pet.lastFullnessCalcAt, hatchedAt, "기준 시각 = 부화 시각");
+
+  await env.stay(3 * MINUTE, { active: true }); // 부화 후 3분 = 2단계
+  assert.equal(env.store.pet.fullness, 90, "부화 후부터 감소");
+  // (Fast Mode라 부화 후 3분 체류로 진화 알림이 올 수 있음) 배고픔·굶주림 알림은 없어야 한다
+  assert.equal(notificationsOf(env, "web-agotchi-hunger").length + notificationsOf(env, "web-agotchi-starving").length, 0);
+  assert.equal(bubblesWith(env, TEXT.hunger).length + bubblesWith(env, TEXT.starving).length, 0);
+  assert.equal(notificationsOf(env, "web-agotchi-hatch").length, 1);
+});
+
 test("F5. 간식: +15%(최대 100%), happy, 50% 위로 올라가면 알림 플래그 초기화", async () => {
   const env = await boot({ petState: pet({ fullness: 40, hungerNotified: true }) });
   const result = await env.sendMessage({ type: "FEED" });

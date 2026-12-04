@@ -286,7 +286,7 @@
     if (typeof text !== "string" || text.trim() === "") {
       throw new TypeError("말풍선 문구가 비어 있습니다.");
     }
-    if (!host.isConnected) return false;
+    if (!host.isConnected || document.fullscreenElement) return false;
 
     const url = parseLink(link);
     if (link && !url) {
@@ -321,7 +321,7 @@
     } catch (error) {
       console.error("[Web-agotchi] 링크를 열지 못했습니다.", error);
       const reloaded = /context invalidated/i.test(String(error?.message));
-      showBubble(reloaded ? "확장 프로그램이 새로 로드됐어요. 페이지를 새로고침해 주세요." : "새 탭을 열지 못했어요.");
+      showBubble(reloaded ? "새로고침해 줘!! 크앙!!" : "새 탭을 못 열었어!! 크앙!!");
     }
   }
 

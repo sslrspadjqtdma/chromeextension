@@ -225,15 +225,37 @@ async function notifyRainStart(changes) {
   const wasRaining = isRainyWeather(before.weather, before.settings);
   const isRaining = isRainyWeather(after.weather, after.settings);
   if (wasRaining || !isRaining) return;
-  if (after.settings?.quietMode) return; // 조용히 모드: 자동 말풍선 보내지 않음
+  await enqueue(async () => {
+    const stored = await chrome.storage.local.get(["bubble", "settings"]);
+    const settings = { ...DEFAULT_STATE.settings, ...(stored.settings || {}) };
+    if (settings.quietMode) {
+      await chrome.notifications.create("web-agotchi-rain", {
+        type: "basic",
+        iconUrl: chrome.runtime.getURL("images/icon128.png"),
+        title: "Web-agotchi",
+        message: RAIN_BUBBLE_TEXT
+      });
+      return;
+    }
 
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!tab?.id || tab.incognito) return;
-  try {
-    await chrome.tabs.sendMessage(tab.id, { type: "SHOW_BUBBLE", text: RAIN_BUBBLE_TEXT });
-  } catch {
-    // content script가 없는 페이지(chrome://, 웹 스토어 등)는 말풍선을 버린다(PRD 7장).
-  }
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!tab?.id || tab.incognito) return;
+    const bubble = { ...DEFAULT_STATE.bubble, ...(stored.bubble || {}) };
+    if (isBubbleIntervalActive(bubble, settings, Date.now())) return;
+
+    let shown = false;
+    try {
+      const response = await chrome.tabs.sendMessage(tab.id, { type: "SHOW_BUBBLE", text: RAIN_BUBBLE_TEXT });
+      shown = response?.shown === true;
+    } catch {
+      // content script가 없는 페이지(chrome://, 웹 스토어 등)는 말풍선을 버린다(PRD 7장).
+    }
+    if (shown) {
+      await chrome.storage.local.set({
+        bubble: { ...bubble, lastShownAt: Date.now() }
+      });
+    }
+  }, "비 시작 알림");
 }
 
 function onWeatherError(context) {
@@ -767,6 +789,32 @@ async function sendBubbleWithRetry(tabId, text) {
   return false; // content script가 없는 페이지 등: 말풍선은 버린다
 }
 
+function isBubbleIntervalActive(bubble, settings, now) {
+  const configuredMinutes = Number(settings?.bubbleIntervalMin);
+  const intervalMinutes = [5, 10, 30, 60].includes(configuredMinutes)
+    ? configuredMinutes
+    : DEFAULT_STATE.settings.bubbleIntervalMin;
+  const lastShownAt = Number.isFinite(bubble?.lastShownAt) ? bubble.lastShownAt : 0;
+  return now - lastShownAt < intervalMinutes * 60 * 1000;
+}
+
+async function sendBubbleAndRecord(tabId, text, { automatic, bypassInterval = false, context }) {
+  return enqueue(async () => {
+    const stored = await chrome.storage.local.get(["bubble", "settings"]);
+    const settings = { ...DEFAULT_STATE.settings, ...(stored.settings || {}) };
+    if (automatic && settings.quietMode) return false;
+
+    const bubble = { ...DEFAULT_STATE.bubble, ...(stored.bubble || {}) };
+    if (automatic && !bypassInterval && isBubbleIntervalActive(bubble, settings, Date.now())) return false;
+
+    const shown = await sendBubbleWithRetry(tabId, text);
+    if (shown) {
+      await chrome.storage.local.set({ bubble: { ...bubble, lastShownAt: Date.now() } });
+    }
+    return shown;
+  }, context);
+}
+
 /**
  * 부화·진화·배고픔·굶주림 공통: 알림 1회 + (활성 탭 준비 후) 모든 탭 반응 + 활성 탭 말풍선.
  * 조용히 모드면 말풍선만 생략한다(PRD FR-24). 진화·굶주림은 말풍선 간격과 관계없이 바로 띄운다.
@@ -787,7 +835,14 @@ async function announce({ notificationId, text, tabId, settings, reaction }) {
       await chrome.storage.local.set({ pet: { ...normalizePet(pet), reaction: { ...reaction, at: Date.now() } } });
     }, "펫 반응 저장");
   }
-  if (tabId && !settings.quietMode) await sendBubbleWithRetry(tabId, text);
+  if (tabId && !settings.quietMode) {
+    const bypassInterval = notificationId === "web-agotchi-evolve" || notificationId === "web-agotchi-starving";
+    await sendBubbleAndRecord(tabId, text, {
+      automatic: true,
+      bypassInterval,
+      context: "자동 말풍선"
+    });
+  }
 }
 
 async function ensureTickAlarm(fastMode) {
@@ -886,8 +941,12 @@ function deliverDailySummary(tab) {
       await markDone();
       return { ok: true, shown: false, notified: true };
     }
+    if (isBubbleIntervalActive(bubble, stored.settings || DEFAULT_STATE.settings, now)) {
+      await markDone();
+      return { ok: true, shown: false, dropped: true };
+    }
     const shown = await sendSummaryBubble(tab.id, text);
-    if (shown) await markDone({ lastShownAt: now });
+    if (shown) await markDone({ lastShownAt: Date.now() });
     return { ok: true, shown };
   }, "일일 요약");
 }
@@ -896,8 +955,17 @@ function deliverDailySummary(tab) {
 async function playTodaySummary() {
   await enqueueSync({ reason: "popup" });
   const text = (await summarize(localDateKey(Date.now()))) ?? (await loadReportData()).messages.summary.empty;
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  const shown = tab?.id && !tab.incognito ? await sendSummaryBubble(tab.id, text) : false;
+  const shown = await enqueue(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!tab?.id || tab.incognito) return false;
+    const didShow = await sendSummaryBubble(tab.id, text);
+    if (didShow) {
+      const { bubble: storedBubble } = await chrome.storage.local.get("bubble");
+      const bubble = { ...DEFAULT_STATE.bubble, ...(storedBubble || {}) };
+      await chrome.storage.local.set({ bubble: { ...bubble, lastShownAt: Date.now() } });
+    }
+    return didShow;
+  }, "버튼 요약 말풍선");
   return { ok: true, text, shown };
 }
 

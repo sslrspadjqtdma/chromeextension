@@ -5,7 +5,7 @@ description: Web-agotchi(웹서핑으로 키우는 아기 공룡 픽셀 펫, Chr
 
 # Web-agotchi 개발 스킬
 
-이 저장소에서 작업하기 전에 **`AGENTS.md`(개발 규칙)와 `PRD.md`(요구사항, 현재 v1.15)를 먼저 읽는다.** 이 문서는 그 둘을 대신하지 않고, 지금까지 만든 내용과 작업하며 정한 결정·함정을 정리한 것이다. 충돌하면 PRD·AGENTS가 우선한다.
+이 저장소에서 작업하기 전에 **`AGENTS.md`(개발 규칙)와 `PRD.md`(요구사항, 현재 v1.16)를 먼저 읽는다.** 이 문서는 그 둘을 대신하지 않고, 지금까지 만든 내용과 작업하며 정한 결정·함정을 정리한 것이다. 충돌하면 PRD·AGENTS가 우선한다.
 
 ## 1. 진행 상황 (2026-12-05 기준)
 
@@ -22,9 +22,10 @@ PRD 10장 일정 기준. `main`에는 진화·포만감 단계까지 들어가 �
 | 진화 판정, 포만감·간식, 배고픔/굶주림/진화 알림, 알 포만감 유지 | 완료 | feat/tracking → main |
 | 검색어 수집(구글·네이버·다음·유튜브·야후·Bing), 리포트 탭, `summarize()`·일일 요약, 7일 보관, 서브도메인 합치기, AI 도구 분류 | 완료 | feat/report |
 | 제목 키워드 수집, 관심사 프로필, 큐레이션 추천·캐시·추천 UI | 완료 | feat/recommend |
-| **말풍선 간격 규칙(FR-24), 초기화 마무리, README** | **다음 단계** | — |
+| 말풍선 간격 규칙(FR-24), 초기화 흐름 | 완료 | feat/p0-polish |
+| **README** | **다음 단계** | — |
 
-아직 없는 것: `README.md`, 말풍선 최소 간격(FR-24, `bubble.lastShownAt`은 요약 표시 때만 갱신 중), 초기화 확인/마무리. P1(위키, 한마디, 쓰다듬기 버프, 채팅·응원단장, 제목 보정, 리포트 카테고리 수정, 검색어 개별 삭제, 고급 말풍선 설정, 팝업 진화 축하 연출)과 P2는 요청 전에는 만들지 않는다.
+아직 없는 것: `README.md`. 자동 말풍선은 `bubble.lastShownAt`을 공유하며 설정 간격 안이면 재전송 없이 버린다. 진화·굶주림·버튼 요약은 간격 예외이고, 조용히 모드의 비 시작은 알림으로 대체한다. P1(위키, 한마디, 쓰다듬기 버프, 채팅·응원단장, 제목 보정, 리포트 카테고리 수정, 검색어 개별 삭제, 고급 말풍선 설정, 팝업 진화 축하 연출)과 P2는 요청 전에는 만들지 않는다.
 
 ## 2. 파일별 책임
 
@@ -35,15 +36,16 @@ PRD 10장 일정 기준. `main`에는 진화·포만감 단계까지 들어가 �
 | `recommender.js` | 제목 토큰화, 최근 7일 관심사 프로필, 가중 Jaccard 큐레이션 추천 |
 | `report.js` | 전역 `self.WebagotchiReport`. `summarize(dateKey)`(비동기, storage·데이터 파일을 직접 읽음), 순수 함수 `buildSummary()`, `formatDuration`, `siteKey`/`registrableDomain`, `displayName`, `aggregateDay`, `loadReportData`(messages·names·knownDomains 캐시). background와 popup이 같이 쓴다 |
 | `sprites.js` | 전역 `self.SPRITES`, `self.renderPet()`. 16x16 레이어(몸통 + 눈 4~6행 + 액세서리), 비 오면 20x20 캔버스 + 우산. `resolvePetForm(pet)`, `isRainyWeather(weather, settings)`, `formLabels` |
-| `content.js` | 페이지 펫. Shadow DOM(closed), 내부 `<style>`만. 표정·반응(happy, 진화 연출), `showBubble(text, { link })`, `SHOW_BUBBLE` 수신, 링크는 `OPEN_TAB`, 첫 렌더 후 `PAGE_READY` 전송 |
-| `popup.html/js/css` | 상태/추천/리포트 탭 + 설정 패널. 첫 실행 도시 선택 화면. 열 때 `SETTLE_NOW` → `GET_STATE`, 리포트 탭을 열 때도 `SETTLE_NOW`. 리포트는 `.report-scroll`만 스크롤하고 요약 문장·버튼은 그 밖 |
+| `content.js` | 페이지 펫. Shadow DOM(closed), 내부 `<style>`만. 표정·반응(happy/recommend/진화), `showBubble(text, { link })`, `SHOW_BUBBLE` 수신, 링크는 `OPEN_TAB`, 첫 렌더 후 `PAGE_READY` 전송. 전체화면이면 말풍선 응답 `shown:false`; 링크 오류 대사도 말투 규칙 준수 |
+| `popup.html/js/css` | 상태/추천/리포트 탭 + 설정 패널. 첫 실행·초기화 후 도시 선택 화면. `petVisible`, `petCorner`, `hiddenDomains`, `bubbleIntervalMin`, `quietMode`, 도시, `fastMode`, `weatherOverride`를 즉시 저장하고 storage 변경으로 동기화. 초기화는 확인 모달 → `RESET` → storage clear 및 기본값 재생성 |
 | `data/categories.json` | `{ study, watch, trend, community: [도메인], names: { 도메인: 표시 이름 } }`. study에 AI 도구 포함 |
 | `data/sensitive_domains.json` | `{ domains:[] }` 은행·증권·카드·간편결제·`gov.kr`·`go.kr` |
 | `data/curated_sites.json` | 카테고리별 큐레이션 사이트·태그·추천 사유 |
 | `data/stopwords.json` | 제목 키워드 불용어와 사이트명 |
 | `data/messages.json` | `summary.{dayLabels, withSearch, withSearchOnce, withoutSearch, withoutSearchFirst, verbs, comments, empty}` 요약 템플릿 |
 | `sprite-preview.html` | 형태 6 × 표정 4 × 맑음/비 48칸 미리보기(개발용) |
-| `tests/` | Node 내장 `node:test` 자동 테스트. 확장 프로그램은 참조하지 않음 |
+| `tests/` | Node 내장 `node:test` 자동 테스트 |
+| `tests/content.test.mjs` | VM의 최소 DOM mock으로 content script의 fullscreen 말풍선 거부를 검증 |
 | `config.json` | 로컬 OpenWeatherMap 키. `.gitignore`의 `config.json*`로 제외. **읽거나 출력하지 않는다** |
 
 ## 3. 저장 데이터 (AGENTS.md 5장 + 추가된 의미)
@@ -56,7 +58,8 @@ PRD 10장 일정 기준. `main`에는 진화·포만감 단계까지 들어가 �
 - `daily["YYYY-MM-DD"]`(**로컬 날짜**): `sites[사이트 키] = { count, dwellMs, category, lastVisitAt }`, `searches[검색어] = 횟수`. 오늘 포함 최근 7일만 보관. 전체 URL은 저장하지 않고, 제외 페이지는 도메인 이름도 저장하지 않는다.
 - **사이트 키**(`report.js`의 `siteKey`): 도메인 사전 항목과 맞으면 가장 구체적인 항목(`m.youtube.com` → `youtube.com`, `chzzk.naver.com`은 그대로), 없으면 등록 도메인(`search.yahoo.com` → `yahoo.com`, `news.example.co.kr` → `example.co.kr`). 예전 방식으로 따로 저장된 기록은 리포트·요약에서 `aggregateDay(record, { knownDomains })`로 합쳐 보여 준다(저장값은 그대로).
 - `session`: 매 이벤트마다 저장. `lastActiveAt`은 직전 정산 시각이자 포만감 상한 기준. `recentSearches`: 검색어 → 마지막 **집계** 시각(5분 중복 판정, 지난 항목 정리).
-- `bubble.lastSummaryDate`: 자동 요약을 실제로 표시(또는 조용히 모드 알림, 어제 기록 없음 처리)한 날짜.
+- `bubble.lastShownAt`: 마지막으로 실제 표시한 말풍선 시각. 자동 말풍선은 `bubbleIntervalMin`을 공유하며 버튼 요약도 표시 성공 시 갱신한다.
+- `bubble.lastSummaryDate`: 자동 요약을 표시·조용히 모드 알림·간격 폐기 처리했거나 어제 기록이 없었던 날짜.
 
 ## 4. 핵심 설계 결정
 
@@ -97,18 +100,21 @@ PRD 10장 일정 기준. `main`에는 진화·포만감 단계까지 들어가 �
 - `config.json`은 `fetch(chrome.runtime.getURL("config.json"))`로 읽는다(**import 금지**). 없거나 비면 `no_key`, JSON 오류는 `config_error`(오류 메시지를 그대로 로그하지 않음).
 - 호출: 설치·시작 1회, `weather` 알람 30분, 도시 변경 즉시. 429면 다음 알람까지 대기. 응답 중 도시가 바뀌면 결과 버림.
 - 우산: Fast Mode 강제 "비"면 데이터 없이도 표시. 자동이면 `fetchedAt > 0`인 실제 날씨가 비일 때만. 비 시작 말풍선은 비가 아니었다가 비가 될 때만.
+- 자동 비 시작 말풍선은 공통 최소 간격을 따르며, quiet mode에서는 `web-agotchi-rain` 알림으로 대체한다.
 
 **리포트·일일 요약**
 - 리포트 한 줄: "오늘 웹서핑 ○ · 가장 오래 머문 곳 ○○"(체류 시간 1위, 요약과 같은 기준). 사이트 Top 5는 체류 시간 순(같으면 방문 횟수), 이름은 `names`(상위 도메인으로도 찾음).
 - 시간 표시: "2시간 5분", "2시간", "12분", 1분 미만은 "1분 미만".
 - `summarize(dateKey)`: 가장 오래 머문 사이트 + 1위 검색어(1회면 "검색했네", 없으면 1위 사이트 카테고리의 뒷반응). 동사·뒷반응 모두 1위 사이트 카테고리 기준(PRD v1.14). "오늘은/어제는/11월 30일에는". 을/를 자동. 60자를 넘으면 검색어를 "…"로 줄이고, 검색어가 없으면 뒷반응 문장을 먼저 뺀 뒤 그래도 넘으면 사이트 이름을 "…"로 줄임. 기록 없으면 `null`.
-- 자동 요약: content가 펫을 그린 뒤 `PAGE_READY` → 활성 탭이고 `lastSummaryDate !== 오늘`이면 어제 요약. **실제로 표시된 경우에만** 날짜 갱신(전체화면·펫 숨김·content script 없음이면 다음 페이지에서 재시도). 어제 기록이 없으면 날짜만 갱신. 조용히 모드면 알림(`web-agotchi-summary`).
+- 자동 요약: content가 펫을 그린 뒤 `PAGE_READY` → 활성 탭이고 `lastSummaryDate !== 오늘`이면 어제 요약. 실제 표시 실패(전체화면·펫 숨김·content script 없음)는 다음 페이지에서 재시도하지만, 최소 간격에 걸려 버린 요약은 그날 재시도하지 않는다. 어제 기록이 없거나 조용히 모드 알림을 보낸 경우도 날짜를 갱신한다.
+- FR-24: 성공적으로 표시한 자동 말풍선과 버튼 요약은 `bubble.lastShownAt`을 갱신한다. 자동 말풍선은 `bubbleIntervalMin`을 공유하며, 표시 실패한 요약만 재시도한다.
 - [오늘 요약 듣기](`PLAY_SUMMARY`): 정산 후 활성 탭 말풍선. 펫이 없는 페이지면 `{ shown: false, text }`로 팝업이 직접 표시. 기록이 없으면 `summary.empty`.
 - 7일 보관: `cleanup` 알람 24시간 + 설치·브라우저 시작 때 1회. 오늘 포함 최근 7일만 남김. 펫은 건드리지 않음.
 
 **알림·말풍선**
-- `announce({ notificationId, text, tabId, settings, reaction })`가 부화·진화·배고픔·굶주림 공통 처리. 탭 로드를 기다린 뒤 반응 저장 → 말풍선(재시도 4회). 조용히 모드면 말풍선만 생략.
-- 알림 ID: `web-agotchi-hatch | -evolve | -hunger | -starving | -summary`. 아이콘 `images/icon128.png`.
+- `announce({ notificationId, text, tabId, settings, reaction })`가 부화·진화·배고픔·굶주림 공통 처리. 자동 말풍선은 최소 간격을 따르고, 진화·굶주림은 우회한다. `PLAY_SUMMARY`도 버튼 요청이므로 간격을 우회한다.
+- quiet mode에서는 자동 말풍선을 띄우지 않고 알림을 보낸다. 일일 요약·배고픔·진화·굶주림은 기존 알림 처리, 비 시작은 `web-agotchi-rain` 알림으로 대체한다. 사이트탐색은 FR-20에 따라 `recommend` 반응만 표시하고 말풍선은 띄우지 않는다.
+- 알림 아이콘은 `images/icon128.png`.
 
 ## 5. 펫 대사 (AGENTS.md 8장 말투 규칙)
 
@@ -122,6 +128,7 @@ PRD 10장 일정 기준. `main`에는 진화·포만감 단계까지 들어가 �
 | 비 시작 | 비 온다!! 우산 챙겨, 크앙!!! |
 | 펫 클릭 | 반가워!! 크앙!! |
 | 간식(팝업) | 냠냠 맛있어!! 포만감 +15%, 크앙!!! |
+| 링크 열기 오류 | 새로고침해 줘!! 크앙!! / 새 탭을 못 열었어!! 크앙!! |
 | 일일 요약 (검색 있음) | 어제는 GitHub에서 2시간 공부했어!! 'react'를 5번이나 검색했어, 크앙!! |
 | 일일 요약 `study` | 어제는 GitHub에서 2시간 공부했어!! 대단한걸, 크앙!! |
 | 일일 요약 `watch` | 어제는 유튜브에서 1시간 봤어!! 재밌었겠다, 크앙!! |
@@ -136,7 +143,7 @@ PRD 10장 일정 기준. `main`에는 진화·포만감 단계까지 들어가 �
 |---|---|---|
 | popup → bg | `GET_STATE`, `SETTLE_NOW`, `FEED`, `RESET` | 구현 |
 | popup → bg | `PLAY_SUMMARY` → `{ ok, text, shown }` | 구현 |
-| popup → bg | `RECOMMEND` | 미구현(오류 응답) |
+| popup → bg | `RECOMMEND` | 구현: 추천 계산·캐시·3초 `recommend` 반응 |
 | content → bg | `OPEN_TAB`(http/https만), `PAGE_READY` → `{ ok, shown }` | 구현 |
 | content → bg | `PET_CLICKED`, `CHAT_SENT`(P1) | 미구현 |
 | bg → content | `SHOW_BUBBLE { text, link? }` → `{ ok, shown }` | 구현 |
@@ -152,8 +159,9 @@ node --test tests/
   - `env.restartServiceWorker()`: storage는 유지하고 새 모듈 인스턴스로 다시 불러온다.
   - `env.sendMessage(message, sender)`: 팝업·content 메시지. content 메시지는 `{ tab }`을 sender로 넘긴다.
   - `env.bubbleShown`: `false`면 말풍선 표시 실패, `"missing"`이면 content script 없음.
+  - `content.test.mjs`: VM mock에서 실제 `content.js` 메시지 핸들러를 실행해 fullscreen 거부를 검증한다.
   - 테스트 안에서는 `globalThis.WebagotchiReport`로 report.js 함수를 직접 쓸 수 있다.
-- 현재 50개: 방문 추적 11개(`tracking.test.mjs`), 진화·포만감 16개(`evolution-fullness.test.mjs`), 검색어·리포트·요약·보관 17개(`report.test.mjs`), 제목 키워드·관심사·큐레이션 추천 6개(`recommendation.test.mjs`). Node 24에서는 `node --test tests/` (디렉터리)가 실패하므로 `node --test tests/*.test.mjs`로 실행한다.
+- 현재 57개: 방문 추적 11개(`tracking.test.mjs`), 진화·포만감 18개(`evolution-fullness.test.mjs`), 검색어·리포트·요약·보관 21개(`report.test.mjs`), 제목 키워드·관심사·큐레이션 추천 6개(`recommendation.test.mjs`), fullscreen 말풍선 1개(`content.test.mjs`). 전체 실행은 `node --test tests/*.test.mjs`를 사용한다.
 - 가짜 시계에서 tick은 마지막 tick + 주기 시점에 온다. "15분 뒤" 같은 검사는 다음 tick이 지나도록 여유(+30초)를 둔다. 정렬 기대값은 동점 처리 규칙까지 맞춘다.
 - 테스트가 실패하면 원인(코드 버그인지 테스트 기대값 문제인지)을 먼저 설명한다. 기존 동작을 바꾸는 수정은 사용자에게 물어본 뒤 한다.
 

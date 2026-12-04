@@ -148,8 +148,8 @@ web-agotchi/
     items: []
   },
   bubble: {
-    lastShownAt: 0,
-    lastSummaryDate: ""
+    lastShownAt: 0,             // 마지막 실제 표시 시각(자동 말풍선 간격 판정)
+    lastSummaryDate: ""          // 자동 요약을 표시·알림·간격 폐기 처리한 날짜
   },
   session: {
     activeTabId: 0,

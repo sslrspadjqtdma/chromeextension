@@ -1,7 +1,7 @@
 // 검색어 수집·리포트·일일 요약·7일 보관 자동 테스트. 실행: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createEnv, localDateKey, MINUTE, SECOND } from "./helpers/fake-chrome.mjs";
+import { createEnv, flush, localDateKey, MINUTE, SECOND } from "./helpers/fake-chrome.mjs";
 
 const START = new Date(2026, 11, 4, 10, 0, 0).getTime();
 const DAY = 24 * 60 * MINUTE;
@@ -39,6 +39,12 @@ async function boot({ settings = {}, daily = {}, bubble } = {}) {
 const searches = (env, dateKey = TODAY) => env.store.daily?.[dateKey]?.searches ?? {};
 const bubbles = (env) => env.sentMessages.filter((m) => m.type === "SHOW_BUBBLE");
 const pageReady = (env, tab = env.tab) => env.sendMessage({ type: "PAGE_READY" }, { tab: { ...tab } });
+async function setWeather(env, main) {
+  await env.chrome.storage.local.set({
+    weather: { city: "Seoul", main, description: "", temp: 10, fetchedAt: env.clock, status: "ok" }
+  });
+  await flush(50);
+}
 
 // ---------- 검색어 수집 ----------
 
@@ -231,6 +237,55 @@ test("S6-2. 어제 기록이 없으면 요약 없이 날짜만 갱신, 조용히
   assert.notEqual(background.store.bubble?.lastSummaryDate, TODAY);
 });
 
+test("S6-3. 자동 요약은 간격 안이면 버리고 간격이 지난 뒤에도 다시 띄우지 않는다", async () => {
+  const env = await boot({
+    settings: { bubbleIntervalMin: 5 },
+    daily: { [YESTERDAY]: dayRecord({ "github.com": site("study", HOUR) }) },
+    bubble: { lastShownAt: START - 4 * MINUTE, lastSummaryDate: YESTERDAY }
+  });
+
+  await pageReady(env);
+  assert.equal(bubbles(env).length, 0);
+  assert.equal(env.store.bubble.lastSummaryDate, TODAY, "간격으로 버린 요약은 재시도하지 않음");
+  assert.equal(env.store.bubble.lastShownAt, START - 4 * MINUTE);
+
+  env.clock += 5 * MINUTE;
+  await pageReady(env);
+  assert.equal(bubbles(env).length, 0, "대기열에 넣지 않음");
+});
+
+test("S6-4. 자동 말풍선은 공통 간격을 따르고 만료된 뒤 새 트리거에만 반응한다", async () => {
+  const env = await boot({
+    daily: { [YESTERDAY]: dayRecord({ "github.com": site("study", HOUR) }) },
+    bubble: { lastShownAt: START - 11 * MINUTE, lastSummaryDate: YESTERDAY }
+  });
+  await pageReady(env);
+  assert.equal(bubbles(env).length, 1, "요약 표시");
+  assert.equal(env.store.bubble.lastShownAt, START);
+
+  await setWeather(env, "Clear");
+  await setWeather(env, "Rain");
+  assert.equal(bubbles(env).length, 1, "간격 내 비 시작 말풍선은 버림");
+
+  env.clock += 10 * MINUTE;
+  await flush(50);
+  assert.equal(bubbles(env).length, 1, "버린 비 알림은 나중에 재생되지 않음");
+
+  await setWeather(env, "Clear");
+  await setWeather(env, "Rain");
+  assert.equal(bubbles(env).length, 2, "간격 만료 후 새 트리거는 표시");
+  assert.equal(env.store.bubble.lastShownAt, env.clock);
+});
+
+test("S6-5. 조용히 모드의 비 시작은 말풍선 대신 Chrome 알림", async () => {
+  const env = await boot({ settings: { quietMode: true } });
+  await setWeather(env, "Clear");
+  await setWeather(env, "Rain");
+
+  assert.equal(bubbles(env).length, 0);
+  assert.equal(env.notifications.filter((item) => item.id === "web-agotchi-rain").length, 1);
+});
+
 test("S7. [오늘 요약 듣기]: 활성 탭 말풍선, 펫이 없으면 팝업용 문장 반환, 기록 없으면 빈 상태 문장", async () => {
   const env = await boot({ daily: { [TODAY]: dayRecord({ "github.com": site("study", 12 * MINUTE) }) } });
   const shown = await env.sendMessage({ type: "PLAY_SUMMARY" });
@@ -244,6 +299,20 @@ test("S7. [오늘 요약 듣기]: 활성 탭 말풍선, 펫이 없으면 팝업�
   const none = await boot();
   const empty = await none.sendMessage({ type: "PLAY_SUMMARY" });
   assert.equal(empty.text, "아직 오늘의 기록이 없어. 크앙!!");
+});
+
+test("S7-1. 버튼 요약은 최근 자동 말풍선이 있어도 즉시 표시하고 간격 기준을 갱신한다", async () => {
+  const env = await boot({
+    daily: { [TODAY]: dayRecord({ "github.com": site("study", 12 * MINUTE) }) },
+    bubble: { lastShownAt: START, lastSummaryDate: TODAY }
+  });
+  env.clock += MINUTE;
+
+  const result = await env.sendMessage({ type: "PLAY_SUMMARY" });
+
+  assert.equal(result.shown, true);
+  assert.equal(bubbles(env).length, 1);
+  assert.equal(env.store.bubble.lastShownAt, env.clock);
 });
 
 // ---------- 7일 보관 ----------

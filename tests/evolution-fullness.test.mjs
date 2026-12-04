@@ -48,10 +48,10 @@ function dailyWith(minutesByCategory, { daysAgo = 0 } = {}) {
   return { [localDateKey(START - daysAgo * DAY)]: { sites, searches: {}, titleKeywords: {}, chatCount: 0 } };
 }
 
-async function boot({ fastMode = false, quietMode = false, petState = pet(), daily = {} } = {}) {
+async function boot({ fastMode = false, quietMode = false, petState = pet(), daily = {}, bubble } = {}) {
   const env = createEnv({
     start: START,
-    store: { settings: { ...BASE_SETTINGS, fastMode, quietMode }, pet: petState, daily }
+    store: { settings: { ...BASE_SETTINGS, fastMode, quietMode }, pet: petState, daily, ...(bubble ? { bubble } : {}) }
   });
   await env.loadServiceWorker();
   await env.install();
@@ -83,6 +83,22 @@ test("E1. Lv.9 → Lv.11로 한 번에 넘어가도 진화 판정은 1회", asyn
   await env.navigate("https://nodejs.org/en");
   assert.ok(env.store.pet.level < 20);
   assert.equal(notificationsOf(env, "web-agotchi-evolve").length, 1);
+});
+
+test("E1-1. 진화 말풍선은 최근 자동 말풍선 간격을 우회한다", async () => {
+  const env = await boot({
+    fastMode: true,
+    petState: pet({ level: 9, exp: 89 }),
+    daily: dailyWith({ study: 60, watch: 10 }),
+    bubble: { lastShownAt: START, lastSummaryDate: "" }
+  });
+  env.clock += MINUTE;
+
+  await env.navigate("https://velog.io/@a");
+  await new Promise((resolve) => setTimeout(resolve, 80));
+
+  assert.equal(bubblesWith(env, TEXT.developer).length, 1);
+  assert.equal(env.store.bubble.lastShownAt, env.clock);
 });
 
 test("E2. 재판정 결과가 같으면 말풍선·알림 없이 조용히 유지", async () => {
@@ -194,6 +210,28 @@ test("F3-1. 조용히 모드면 알림만 보내고 말풍선은 생략", async 
   await env.stay(2 * MINUTE, { active: true });
   assert.equal(notificationsOf(env, "web-agotchi-hunger").length, 1);
   assert.equal(bubblesWith(env, TEXT.hunger).length, 0);
+});
+
+test("F3-2. 자동 배고픔 말풍선은 간격 내 버리지만 굶주림 예외는 즉시 표시한다", async () => {
+  const hungry = await boot({
+    fastMode: true,
+    petState: pet({ fullness: 55 }),
+    bubble: { lastShownAt: START, lastSummaryDate: "" }
+  });
+  await hungry.stay(2 * MINUTE, { active: true });
+  assert.equal(notificationsOf(hungry, "web-agotchi-hunger").length, 1);
+  assert.equal(bubblesWith(hungry, TEXT.hunger).length, 0);
+
+  const starving = await boot({
+    fastMode: true,
+    petState: pet({ fullness: 5 }),
+    bubble: { lastShownAt: START, lastSummaryDate: "" }
+  });
+  await starving.stay(2 * MINUTE, { active: true });
+  assert.equal(notificationsOf(starving, "web-agotchi-starving").length, 1);
+  assert.equal(bubblesWith(starving, TEXT.starving).length, 1);
+  assert.ok(starving.store.bubble.lastShownAt > START);
+  assert.ok(starving.store.bubble.lastShownAt <= starving.clock);
 });
 
 test("F4. 포만감 0%면 EXP가 멈춘다 (방문·연속 체류 모두)", async () => {

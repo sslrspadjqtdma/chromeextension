@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 | :--- | :--- |
-| 문서 버전 | v1.16 (2026-12-05) |
+| 문서 버전 | v1.17 (2026-12-05) |
 | 제품 형태 | Chrome 확장프로그램 (Manifest V3) |
 | 개발 인원 | 1명 (확장프로그램 개발 처음, AI 도움을 받아 개발) |
 | 개발 기간 | 2026-12-03 ~ 2026-12-16 (2주) |
@@ -29,6 +29,7 @@
 | v1.14 | 12/4 | 일일 요약 카테고리별 동사·뒷반응 문구 정리, 60자 초과 시 뒷반응 문장 생략 후 첫 문장 길이 조정 |
 | v1.15 | 12/5 | SPA 제목 키워드 수집(불용어·2글자 미만·일일 상위 50개), 7일 관심사 프로필과 큐레이션 가중 Jaccard 추천, 추천 결과 캐시·카드·recommend 표정 구현 |
 | v1.16 | 12/5 | FR-24 공통 말풍선 간격 적용과 표시 시각 기록, 간격 내 자동 요약 폐기, 조용히 모드 비 시작 알림, fullscreen 말풍선 거부 보강 |
+| v1.17 | 12/5 | P0 시연 준비: `host_permissions`를 실제 P0 날씨 API인 OpenWeatherMap으로 제한하고, 결정 사항의 idle 기준을 일반 300초 / Fast Mode 60초로 정정 |
 
 ---
 
@@ -538,9 +539,7 @@ web-agotchi/
   "icons": { "16": "images/icon16.png", "48": "images/icon48.png", "128": "images/icon128.png" },
   "permissions": ["storage", "tabs", "idle", "alarms", "notifications"],
   "host_permissions": [
-    "https://api.openweathermap.org/*",
-    "https://ko.wikipedia.org/*",
-    "https://api.adviceslip.com/*"
+    "https://api.openweathermap.org/*"
   ],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
@@ -764,7 +763,7 @@ web-agotchi/
 | 6-1 | 한마디 언어 | 한국어 JSON 메인 + Advice Slip 보조 (P1) |
 | 6-2 | API 키 관리 | `config.json` + `.gitignore`, README 안내 (v1.2에서 `config.js` → `config.json`) |
 | 7 | 방문 분석 표시 방법 | 팝업 리포트 탭 + 펫의 일일 요약 말풍선. 많이 방문한 사이트와 **검색어** Top 5 |
-| 8 | 자리 비움 처리 | `chrome.idle` 60초 + 소리 나는 탭 예외, 화면 잠금 시 정지 |
+| 8 | 자리 비움 처리 | 일반 모드 `chrome.idle` 300초 / Fast Mode 60초 + 소리 나는 탭 예외, 화면 잠금 시 정지 |
 | 9 | Lv.20 이후 성장 | 게이지를 최근 7일 성향 비율로 변경, 레벨 무제한, 10레벨마다 재진화. 졸업·도감은 P2 |
 | 10 | 말풍선 빈도와 표시 | 설정 화면(v1.2부터 팝업 설정 패널)에서 펫 표시·위치·말풍선 간격·종류 등을 사용자가 직접 설정 |
 | 11 | 애매한 카테고리 | 혼합 도메인 제목 보정 + 리포트에서 사용자 수정 (둘 다 P1-5) |

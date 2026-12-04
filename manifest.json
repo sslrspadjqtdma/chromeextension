@@ -24,9 +24,7 @@
     "notifications"
   ],
   "host_permissions": [
-    "https://api.openweathermap.org/*",
-    "https://ko.wikipedia.org/*",
-    "https://api.adviceslip.com/*"
+    "https://api.openweathermap.org/*"
   ],
   "background": {
     "service_worker": "background.js",

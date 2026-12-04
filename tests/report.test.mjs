@@ -286,6 +286,16 @@ test("S6-5. 조용히 모드의 비 시작은 말풍선 대신 Chrome 알림", a
   assert.equal(env.notifications.filter((item) => item.id === "web-agotchi-rain").length, 1);
 });
 
+test("S6-6. Fast Mode에서 날씨 강제 전환을 비로 바꾸면 시작 말풍선은 한 번만 표시", async () => {
+  const env = await boot();
+  await env.navigate("https://github.com/");
+  await env.setSettings({ fastMode: true, weatherOverride: "rain" });
+  await env.setSettings({ quietMode: false });
+
+  const rainBubbles = bubbles(env).filter((message) => message.text === "비 온다!! 우산 챙겨, 크앙!!!");
+  assert.equal(rainBubbles.length, 1);
+});
+
 test("S7. [오늘 요약 듣기]: 활성 탭 말풍선, 펫이 없으면 팝업용 문장 반환, 기록 없으면 빈 상태 문장", async () => {
   const env = await boot({ daily: { [TODAY]: dayRecord({ "github.com": site("study", 12 * MINUTE) }) } });
   const shown = await env.sendMessage({ type: "PLAY_SUMMARY" });

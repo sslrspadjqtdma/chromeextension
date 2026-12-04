@@ -346,11 +346,17 @@
     return EVOLVED_FORMS.includes(pet?.form) ? pet.form : "baby";
   }
 
-  // 날씨 강제 전환(Fast Mode)을 반영한 비 여부.
+  // 실제로 받아 온 날씨가 있는지. fetchedAt이 없으면(아직 API 호출 전, 예시·임시 값 등) 날씨 없음으로 본다.
+  function hasWeatherData(weather) {
+    return typeof weather?.main === "string" && weather.main !== ""
+      && Number.isFinite(weather.fetchedAt) && weather.fetchedAt > 0;
+  }
+
+  // 비 여부. Fast Mode의 날씨 강제 전환(PRD FR-16)은 날씨 데이터 없이도 시연용으로 동작한다.
   function isRainyWeather(weather, settings) {
     if (settings?.fastMode && settings.weatherOverride === "rain") return true;
     if (settings?.fastMode && settings.weatherOverride === "clear") return false;
-    return RAIN_MAINS.includes(weather?.main);
+    return hasWeatherData(weather) && RAIN_MAINS.includes(weather.main);
   }
 
   global.SPRITES = Object.freeze({

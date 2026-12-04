@@ -62,8 +62,15 @@
         width: 14px;
         height: 12px;
         margin-left: -7px;
+        z-index: 1; /* 위쪽 모서리에서 아래로 떠오를 때 말풍선 위에 보이도록 */
         pointer-events: none;
         animation: wa-heart 1s ease-out forwards;
+      }
+      /* 위쪽 모서리: 화면 밖으로 잘리지 않게 하트가 아래로 떠오른다(말풍선과 같은 is-top 기준) */
+      .is-top .heart {
+        top: auto;
+        bottom: -4px;
+        animation-name: wa-heart-down;
       }
 
       .bubble {
@@ -113,6 +120,7 @@
       @keyframes wa-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
       @keyframes wa-jump { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-12px); } }
       @keyframes wa-heart { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-22px); } }
+      @keyframes wa-heart-down { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(22px); } }
       @keyframes wa-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
         .pet, .pet.is-happy, .pet.is-sad, .heart, .bubble { animation: none; }

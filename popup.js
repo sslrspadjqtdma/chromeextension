@@ -46,8 +46,59 @@ const CITIES = [
   { ko: "제주", en: "Jeju" }
 ];
 const CITY_LABELS = Object.fromEntries(CITIES.map(({ ko, en }) => [en, ko]));
-// 날씨 배지 아이콘(화면 요소이므로 펫 말투 규칙과 무관)
-const WEATHER_ICONS = { Clear: "☀", Clouds: "☁", Rain: "☂", Drizzle: "☂", Thunderstorm: "☂", Snow: "❄" };
+
+// LCD 화면용 8x8 도트 아이콘(PRD 4.12). "#" = 칠한 칸. 색은 currentColor라 반전 박스에서도 그대로 쓴다.
+const PIXEL_ICONS = {
+  heart: [".##..##.", "########", "########", "########", ".######.", "..####..", "...##...", "........"],
+  heartEmpty: [".##..##.", "#..##..#", "#......#", "#......#", ".#....#.", "..#..#..", "...##...", "........"],
+  star: ["...##...", "...##...", "########", ".######.", "..####..", ".##..##.", ".#....#.", "........"],
+  chart: ["......##", "......##", "...##.##", "...##.##", "##.##.##", "##.##.##", "##.##.##", "########"],
+  gear: ["...##...", ".##..##.", ".#....#.", "#..##..#", "#..##..#", ".#....#.", ".##..##.", "...##..."],
+  food: ["...##...", "..#..#..", ".#....#.", ".#....#.", "#.####.#", "#.####.#", "#.####.#", "########"],
+  search: [".####...", "#....#..", "#....#..", "#....#..", "#....#..", ".####...", ".....##.", "......##"],
+  reset: ["..#####.", ".#...###", "#....###", "#.......", "#......#", "#......#", ".#....#.", "..####.."],
+  back: ["...#....", "..##....", ".#######", "########", ".#######", "..##....", "...#....", "........"],
+  sun: ["...##...", ".#....#.", "..####..", "#.####.#", "#.####.#", "..####..", ".#....#.", "...##..."],
+  cloud: ["........", "...###..", "..#####.", ".######.", "########", "########", ".######.", "........"],
+  rain: ["..###...", ".#####..", "########", "########", "........", ".#..#..#", "#..#..#.", "........"],
+  question: ["..####..", ".##..##.", ".....##.", "....##..", "...##...", "...##...", "........", "...##..."]
+};
+
+function pixelIcon(name) {
+  const rows = PIXEL_ICONS[name];
+  if (!rows) throw new RangeError(`알 수 없는 아이콘: ${name}`);
+  const rects = [];
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x += 1) {
+      if (row[x] !== "#") continue;
+      let end = x + 1;
+      while (row[end] === "#") end += 1;
+      rects.push(`<rect x="${x}" y="${y}" width="${end - x}" height="1"/>`);
+      x = end - 1;
+    }
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" focusable="false">${rects.join("")}</svg>`;
+}
+
+function fillIcons(root = document) {
+  for (const element of root.querySelectorAll("[data-icon]")) {
+    element.innerHTML = pixelIcon(element.dataset.icon);
+  }
+}
+
+// 칸 나뉜 막대: 앞의 filled칸은 is-on(ink 칸), 나머지는 빈칸
+function renderSegments(container, total, filled) {
+  const segments = [];
+  for (let index = 0; index < total; index += 1) {
+    const segment = document.createElement("i");
+    segment.className = index < filled ? "seg is-on" : "seg";
+    segments.push(segment);
+  }
+  container.replaceChildren(...segments);
+}
+
+// 날씨 배지 아이콘(화면 요소이므로 펫 말투 규칙과 무관). 키 없음·오류 등은 물음표
+const WEATHER_ICONS = { Clear: "sun", Clouds: "cloud", Rain: "rain", Drizzle: "rain", Thunderstorm: "rain", Snow: "cloud" };
 const WEATHER_STATUS_LABELS = {
   no_key: "키 없음",
   config_error: "설정 파일 오류",
@@ -67,12 +118,12 @@ const byId = (id) => document.getElementById(id);
 function showMessage(message, isError = false) {
   const element = byId("app-message");
   element.textContent = message;
-  element.style.color = isError ? "#ffd0bb" : "";
+  element.classList.toggle("is-error", isError);
   window.clearTimeout(messageTimer);
   if (message) {
     messageTimer = window.setTimeout(() => {
       element.textContent = "";
-      element.style.color = "";
+      element.classList.remove("is-error");
     }, 3500);
   }
 }
@@ -154,7 +205,7 @@ function renderPetArt(form, fullness) {
   const rain = isRainyWeather(state.weather, state.settings);
   const art = byId("pet-art");
   try {
-    art.innerHTML = self.renderPet({ form, expression, rain, size: 64 });
+    art.innerHTML = self.renderPet({ form, expression, rain, size: 80, palette: "lcd" });
   } catch (error) {
     art.textContent = "";
     showMessage(`펫을 그리지 못했습니다: ${error.message}`, true);
@@ -173,7 +224,7 @@ function renderStatus() {
   const form = resolvePetForm(pet);
 
   renderPetArt(form, fullness);
-  byId("pet-level").textContent = String(level);
+  byId("pet-level").textContent = String(level).padStart(2, "0"); // LCD 표기: LV.02
   byId("pet-name").textContent = formLabels[form];
   byId("pet-stage").textContent = stageLabels[form] || "진화";
   if (level === 0) {
@@ -181,22 +232,35 @@ function renderStatus() {
     const hatchCount = Math.min(HATCH_VISITS_NEEDED, Array.isArray(pet.hatchVisits) ? pet.hatchVisits.length : 0);
     byId("exp-title").textContent = "부화까지";
     byId("exp-label").textContent = `${hatchCount} / ${HATCH_VISITS_NEEDED}`;
-    byId("exp-meter").style.width = `${(hatchCount / HATCH_VISITS_NEEDED) * 100}%`;
+    renderSegments(byId("exp-meter"), HATCH_VISITS_NEEDED, hatchCount);
+    byId("exp-meter").setAttribute("aria-label", `부화까지 ${hatchCount} / ${HATCH_VISITS_NEEDED}`);
   } else {
     byId("exp-title").textContent = "EXP";
     byId("exp-label").textContent = `${levelExp} / 10`;
-    byId("exp-meter").style.width = `${levelExp * 10}%`;
+    renderSegments(byId("exp-meter"), 10, levelExp);
+    byId("exp-meter").setAttribute("aria-label", `EXP ${levelExp} / 10`);
   }
   byId("fullness-label").textContent = String(fullness);
-  byId("fullness-meter").style.width = `${fullness}%`;
+  renderHearts(fullness);
   byId("fullness-message").textContent = fullness === 0
     ? "배고파서 힘이 없어... 크앙!!"
     : fullness <= 50 ? "간식이 필요해!! 크앙!!" : "배가 든든해!! 크앙!!";
   byId("trait-label").textContent = traitLabel(form, traitPercent);
   byId("intelligence-label").textContent = `${intelligence}%`;
   byId("interest-label").textContent = `${interest}%`;
-  byId("intelligence-meter").style.width = `${intelligence}%`;
-  byId("interest-meter").style.width = `${interest}%`;
+}
+
+// 포만감 하트 5개(하트 하나 = 20%). 다 찬 하트는 ink, 덜 찬 하트 하나는 mid로 채우고, 나머지는 빈 하트
+function renderHearts(fullness) {
+  const full = Math.floor(fullness / 20);
+  const partial = fullness % 20 > 0 ? 1 : 0;
+  const hearts = byId("fullness-meter");
+  hearts.innerHTML = Array.from({ length: 5 }, (_, index) => {
+    if (index < full) return `<span class="px-icon">${pixelIcon("heart")}</span>`;
+    if (index < full + partial) return `<span class="px-icon is-partial">${pixelIcon("heart")}</span>`;
+    return `<span class="px-icon">${pixelIcon("heartEmpty")}</span>`;
+  }).join("");
+  hearts.setAttribute("aria-label", `포만감 ${fullness}%`);
 }
 
 // 성향 이름(PRD FR-8). 진화 뒤에는 진화 형태 이름, 진화 전에는 최근 7일 지능 비율로 정한다.
@@ -242,19 +306,19 @@ function renderWeather() {
   const settings = state.settings || {};
   const override = settings.weatherOverride;
   const city = CITY_LABELS[weather.city] || "";
-  let icon = "☁";
+  let icon = "question";
   let label;
 
   if (settings.fastMode && (override === "rain" || override === "clear")) {
     const rain = override === "rain";
-    icon = rain ? "☂" : "☀";
+    icon = rain ? "rain" : "sun";
     label = `${city ? `${city} · ` : ""}${rain ? "비" : "맑음"} (시연)`;
   } else if (!city) {
     label = "도시 선택";
   } else if (WEATHER_STATUS_LABELS[weather.status]) {
     label = WEATHER_STATUS_LABELS[weather.status];
   } else if (hasWeatherData(weather)) {
-    icon = isRainyWeather(weather, settings) ? "☂" : (WEATHER_ICONS[weather.main] || "≋");
+    icon = isRainyWeather(weather, settings) ? "rain" : (WEATHER_ICONS[weather.main] || "cloud");
     label = `${Math.round(weather.temp)}° ${city}`;
   } else if (weather.status === "rate_limited") {
     label = "잠시 후 다시";
@@ -266,7 +330,7 @@ function renderWeather() {
 
   const badge = byId("weather-badge");
   byId("weather-label").textContent = label;
-  badge.querySelector("span").textContent = icon;
+  byId("weather-icon").innerHTML = pixelIcon(icon);
   badge.title = hasWeatherData(weather) && weather.description ? `${city} · ${weather.description}` : label;
 }
 
@@ -370,11 +434,15 @@ function renderRecommendations() {
     const source = document.createElement("span");
     source.className = "recommendation-badge";
     source.textContent = "큐레이션";
-    const similarity = document.createElement("span");
-    similarity.className = "recommendation-badge similarity-badge";
     const percent = Number.isFinite(item.similarity) ? Math.max(0, Math.min(100, Math.round(item.similarity))) : 0;
-    similarity.textContent = `${percent}%`;
-    badges.append(source, similarity);
+    const similarityBar = document.createElement("span");
+    similarityBar.className = "seg-bar similarity-bar";
+    similarityBar.setAttribute("aria-hidden", "true");
+    renderSegments(similarityBar, 10, Math.round(percent / 10));
+    const similarity = document.createElement("span");
+    similarity.className = "similarity-text";
+    similarity.textContent = `유사도 ${percent}%`;
+    badges.append(source, similarityBar, similarity);
     const title = document.createElement("span");
     title.className = "recommendation-title";
     title.textContent = item.title;
@@ -425,8 +493,11 @@ function renderSiteList(sites) {
     meta.className = "site-meta";
     meta.textContent = `${site.count}회 · ${Report.formatDuration(site.dwellMs)}`;
     const badge = document.createElement("span");
-    badge.className = `category-badge badge-${site.category}`;
-    badge.textContent = CATEGORY_LABELS[site.category];
+    badge.className = "category-badge";
+    const swatch = document.createElement("i");
+    swatch.className = `swatch pattern-${site.category}`;
+    swatch.setAttribute("aria-hidden", "true");
+    badge.append(swatch, CATEGORY_LABELS[site.category]);
     item.append(name, meta, badge);
     list.append(item);
   }
@@ -455,6 +526,7 @@ function renderCategoryMeter(categoryMs) {
   Report.CATEGORY_ORDER.forEach((category, index) => {
     const percent = total > 0 ? (categoryMs[category] / total) * 100 : 0;
     meter.children[index].style.width = `${percent}%`;
+    meter.children[index].hidden = percent === 0; // 0% 칸은 구분선도 그리지 않는다
     meter.children[index].title = `${CATEGORY_LABELS[category]} ${Math.round(percent)}% · ${Report.formatDuration(categoryMs[category])}`;
   });
 }
@@ -604,6 +676,8 @@ async function resetPet() {
 }
 
 async function initialize() {
+  fillIcons();
+  byId("reset-art").innerHTML = self.renderPet({ form: "egg", size: 48, palette: "lcd" });
   buildCityControls();
   render();
   loadSiteNames();

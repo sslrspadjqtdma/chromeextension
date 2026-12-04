@@ -35,6 +35,26 @@
     v: "#e9a91c"  // 우산 그림자
   });
 
+  // 팝업용 LCD 팔레트(PRD 4.12). 원래 색을 밝기(Rec.601 luma, 0~255)로 5단계에 나눠 바꾼다.
+  // 경계값은 몸(170)과 볼(178)처럼 가까운 색이 같은 칸에 들어가 얼굴이 사라지지 않도록 정했다.
+  const LCD_TONES = Object.freeze([
+    { below: 90, color: "#24331b" },   // ink: 외곽선, 눈, 헤드셋, 배낭 끈
+    { below: 135, color: "#4b6233" },  // dark: 탐험가 모자, 배낭
+    { below: 175, color: "#7d9a5a" },  // mid: 몸, 가시, 노트북, 이어컵
+    { below: 225, color: "#b9ca90" },  // light: 볼, 별, 우산, 모자 띠
+    { below: Infinity, color: "#e3ebc4" } // highlight: 배, 알 껍질, 눈 하이라이트
+  ]);
+
+  function luma(hex) {
+    const value = Number.parseInt(hex.slice(1), 16);
+    return 0.299 * (value >> 16) + 0.587 * ((value >> 8) & 0xff) + 0.114 * (value & 0xff);
+  }
+
+  const lcdPalette = Object.freeze(Object.fromEntries(
+    Object.entries(palette).map(([key, hex]) => [key, LCD_TONES.find(({ below }) => luma(hex) < below).color])
+  ));
+  const PALETTES = Object.freeze({ color: palette, lcd: lcdPalette });
+
   const TRANSPARENT = ".";
   const ERASE = "0";
 
@@ -252,14 +272,15 @@
     if (!options || typeof options !== "object" || Array.isArray(options)) {
       throw new TypeError("renderPet에는 옵션 객체가 필요합니다.");
     }
-    const { form = "egg", expression = "normal", rain = false, size = 64 } = options;
+    const { form = "egg", expression = "normal", rain = false, size = 64, palette: paletteName = "color" } = options;
     if (!FORMS.includes(form)) throw new RangeError(`알 수 없는 펫 형태: ${form}`);
+    if (!Object.hasOwn(PALETTES, paletteName)) throw new RangeError(`알 수 없는 팔레트: ${paletteName}`);
     if (!EXPRESSIONS.includes(expression)) throw new RangeError(`알 수 없는 표정: ${expression}`);
     if (typeof rain !== "boolean") throw new TypeError("rain은 boolean이어야 합니다.");
     if (typeof size !== "number" || !Number.isFinite(size) || size <= 0 || size > 1024) {
       throw new RangeError("size는 0보다 크고 1024 이하인 숫자여야 합니다.");
     }
-    return { form, expression, rain, size };
+    return { form, expression, rain, size, paletteName };
   }
 
   // 레이어를 합성해 픽셀 격자를 돌려준다. pet(몸통+눈+액세서리)과 umbrella를 따로 돌려주는 것은
@@ -287,7 +308,7 @@
   }
 
   // 같은 색이 가로로 이어지는 픽셀은 rect 하나로 합친다.
-  function gridToRects(grid) {
+  function gridToRects(grid, colors = palette) {
     const rects = [];
     grid.forEach((row, y) => {
       let x = 0;
@@ -299,7 +320,7 @@
         }
         let end = x + 1;
         while (end < row.length && row[end] === ch) end += 1;
-        rects.push(`<rect x="${x}" y="${y}" width="${end - x}" height="1" fill="${palette[ch]}"/>`);
+        rects.push(`<rect x="${x}" y="${y}" width="${end - x}" height="1" fill="${colors[ch]}"/>`);
         x = end;
       }
     });
@@ -317,16 +338,18 @@
    * 펫을 SVG 문자열로 그린다.
    * size는 16x16 펫 한 장의 픽셀 크기다. rain이면 캔버스가 20x20으로 넓어지므로
    * SVG 전체 크기는 size × 20/16이 된다(펫 자체 크기는 그대로).
+   * palette: "color"(기본, 페이지 펫) | "lcd"(팝업). 형태·표정·액세서리·우산 모두 같은 팔레트로 그린다.
    */
   function renderPet(options = {}) {
-    const { form, expression, rain, size } = validateOptions(options);
+    const { form, expression, rain, size, paletteName } = validateOptions(options);
     const { width, pet, umbrella: umbrellaGrid } = composePet({ form, expression, rain });
+    const colors = PALETTES[paletteName];
     const pixelSize = (size / SIZE) * width;
     const wobble = form === "egg" && expression === "happy";
 
     const label = `${formLabels[form]}${form === "egg" ? "" : `, ${expressionLabels[expression]}`}${rain ? ", 우산" : ""}`;
-    const petGroup = `<g${wobble ? ' class="wa-egg-wobble"' : ""}>${gridToRects(pet)}</g>`;
-    const umbrellaGroup = umbrellaGrid ? `<g>${gridToRects(umbrellaGrid)}</g>` : "";
+    const petGroup = `<g${wobble ? ' class="wa-egg-wobble"' : ""}>${gridToRects(pet, colors)}</g>`;
+    const umbrellaGroup = umbrellaGrid ? `<g>${gridToRects(umbrellaGrid, colors)}</g>` : "";
 
     return (
       `<svg xmlns="http://www.w3.org/2000/svg" width="${pixelSize}" height="${pixelSize}" ` +
@@ -363,6 +386,7 @@
     size: SIZE,
     rainSize: RAIN_SIZE,
     palette,
+    lcdPalette,
     bodies,
     expressions,
     accessories,

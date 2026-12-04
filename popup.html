@@ -10,26 +10,18 @@
     <script src="popup.js" defer></script>
   </head>
   <body>
+    <!-- LCD 화면 스타일(PRD 4.12). 아이콘은 data-icon 자리에 popup.js가 8x8 도트 SVG를 넣는다 -->
     <div class="app-shell">
       <header class="topbar">
-        <div class="brand">
-          <img class="brand-icon" src="images/icon48.png" width="36" height="36" alt="">
-          <div>
-            <p class="eyebrow">MY WEB PET</p>
-            <h1>web-agotchi</h1>
-          </div>
-        </div>
-        <div class="header-actions">
-          <div class="weather-badge" id="weather-badge" aria-live="polite">
-            <span aria-hidden="true">☁</span>
-            <span id="weather-label">정보 없음</span>
-          </div>
-          <button class="icon-button" id="open-settings" type="button" aria-label="설정 열기" title="설정">⚙</button>
+        <h1 class="brand">web-agotchi</h1>
+        <div class="weather-badge" id="weather-badge" aria-live="polite">
+          <span class="px-icon" id="weather-icon" aria-hidden="true"></span>
+          <span id="weather-label">정보 없음</span>
         </div>
       </header>
 
       <main>
-        <section class="city-setup lcd-card" id="city-setup" aria-labelledby="city-setup-title" hidden>
+        <section class="city-setup px-box" id="city-setup" aria-labelledby="city-setup-title" hidden>
           <p class="eyebrow">FIRST STEP</p>
           <h2 id="city-setup-title">도시를 골라 주세요</h2>
           <p class="muted">날씨가 비면 펫이 우산을 써요. 설정에서 언제든 바꿀 수 있어요.</p>
@@ -37,66 +29,54 @@
         </section>
 
         <section id="main-view">
+          <div class="tab-row">
           <nav class="tabs" role="tablist" aria-label="주요 화면">
-            <button class="tab-button is-active" id="tab-status" type="button" role="tab" aria-selected="true" aria-controls="panel-status" data-tab="status">상태</button>
-            <button class="tab-button" id="tab-recommend" type="button" role="tab" aria-selected="false" aria-controls="panel-recommend" data-tab="recommend">추천</button>
-            <button class="tab-button" id="tab-report" type="button" role="tab" aria-selected="false" aria-controls="panel-report" data-tab="report">리포트</button>
+            <button class="tab-button is-active" id="tab-status" type="button" role="tab" aria-selected="true" aria-controls="panel-status" data-tab="status"><span class="px-icon" data-icon="heart" aria-hidden="true"></span>상태</button>
+            <button class="tab-button" id="tab-recommend" type="button" role="tab" aria-selected="false" aria-controls="panel-recommend" data-tab="recommend"><span class="px-icon" data-icon="star" aria-hidden="true"></span>추천</button>
+            <button class="tab-button" id="tab-report" type="button" role="tab" aria-selected="false" aria-controls="panel-report" data-tab="report"><span class="px-icon" data-icon="chart" aria-hidden="true"></span>리포트</button>
           </nav>
+          <button class="icon-button px-box" id="open-settings" type="button" aria-label="설정 열기" title="설정"><span class="px-icon" data-icon="gear" aria-hidden="true"></span></button>
+          </div>
 
           <div class="tab-panels">
             <section class="tab-panel" id="panel-status" role="tabpanel" aria-labelledby="tab-status" data-panel="status">
-              <div class="pet-card lcd-card">
+              <div class="pet-scene px-box">
+                <p class="speech-bubble" id="fullness-message">배가 든든해!! 크앙!!</p>
                 <div class="pet-art" id="pet-art"></div>
-                <div class="pet-summary">
-                  <span class="status-tag" id="pet-stage">부화 전</span>
-                  <h2>Lv.<span id="pet-level">0</span> <span class="pet-name" id="pet-name">신비한 알</span></h2>
-                  <p class="muted">웹을 탐험하며 함께 자라요!</p>
-                  <div class="meter-label"><span id="exp-title">부화까지</span><span id="exp-label">0 / 3</span></div>
-                  <div class="meter"><span id="exp-meter" style="width: 0%"></span></div>
-                </div>
+                <div class="ground" aria-hidden="true"></div>
+                <h2 class="pet-title"><span class="status-tag" id="pet-stage">부화 전</span><span class="pet-level">LV.<span id="pet-level">0</span></span><span class="pet-name" id="pet-name">신비한 알</span></h2>
               </div>
 
-              <div class="stats-grid">
-                <article class="lcd-card stat-card">
-                  <div class="stat-heading"><span>요즘 성향</span><span class="stat-icon">◈</span></div>
-                  <p class="stat-value" id="trait-label">아직 몰라요</p>
-                  <div class="split-meter" aria-label="지능과 흥미 비율">
-                    <span id="intelligence-meter"></span><span id="interest-meter"></span>
-                  </div>
-                  <div class="split-labels"><span>지능 <b id="intelligence-label">50%</b></span><span>흥미 <b id="interest-label">50%</b></span></div>
-                </article>
-                <article class="lcd-card stat-card fullness-card">
-                  <div class="stat-heading"><span>포만감</span><span class="stat-icon">♥</span></div>
-                  <p class="stat-value"><span id="fullness-label">100</span><small>%</small></p>
-                  <div class="meter fullness-meter"><span id="fullness-meter" style="width: 100%"></span></div>
-                  <p class="micro-copy" id="fullness-message">배가 든든해!! 크앙!!</p>
-                </article>
+              <div class="pet-stats px-box">
+                <div class="stat-row"><span class="stat-label" id="exp-title">부화까지</span><span class="seg-bar" id="exp-meter" role="img" aria-label="경험치"></span><span class="stat-value" id="exp-label">0 / 3</span></div>
+                <div class="stat-row"><span class="stat-label">포만감</span><span class="hearts" id="fullness-meter" role="img" aria-label="포만감"></span><span class="stat-value"><span id="fullness-label">100</span>%</span></div>
+                <div class="stat-row"><span class="stat-label">성향</span><span class="trait-value" id="trait-label">아직 몰라요</span><span class="stat-value">지능 <span id="intelligence-label">50%</span> · 흥미 <span id="interest-label">50%</span></span></div>
               </div>
 
               <div class="action-row">
-                <button class="pixel-button button-feed" id="feed-button" type="button">🍙 간식주기</button>
-                <button class="pixel-button button-explore" id="explore-button" type="button">🔍 사이트탐색</button>
+                <button class="pixel-button button-primary" id="feed-button" type="button"><span class="key-cap" aria-hidden="true">A</span><span class="px-icon" data-icon="food" aria-hidden="true"></span>간식주기</button>
+                <button class="pixel-button button-primary" id="explore-button" type="button"><span class="key-cap" aria-hidden="true">B</span><span class="px-icon" data-icon="search" aria-hidden="true"></span>사이트탐색</button>
               </div>
-              <button class="reset-link" id="open-reset" type="button">🔄 다마고치 초기화</button>
+              <button class="reset-link" id="open-reset" type="button"><span class="px-icon" data-icon="reset" aria-hidden="true"></span>다마고치 초기화</button>
             </section>
 
             <section class="tab-panel" id="panel-recommend" role="tabpanel" aria-labelledby="tab-recommend" data-panel="recommend" hidden>
               <div class="section-heading">
                 <div><p class="eyebrow">CURATED FOR YOU</p><h2>오늘의 추천</h2></div>
-                <span class="heading-sparkle" aria-hidden="true">✦</span>
+                <span class="px-icon heading-icon" data-icon="star" aria-hidden="true"></span>
               </div>
-              <div class="reason-card lcd-card">
-                <span class="reason-icon" aria-hidden="true">✧</span>
+              <div class="reason-card px-box">
+                <span class="px-icon" data-icon="search" aria-hidden="true"></span>
                 <p id="recommendation-basis">사이트를 둘러보면 취향에 맞는 추천을 준비할게요.</p>
               </div>
-              <div class="empty-state lcd-card" id="recommendation-empty">
-                <span class="empty-illustration" aria-hidden="true">⌕</span>
+              <div class="empty-state px-box" id="recommendation-empty">
+                <span class="empty-illustration" aria-hidden="true"><span class="px-icon" data-icon="search"></span></span>
                 <h3>아직 추천이 없어요</h3>
                 <p>조금 더 돌아다녀 볼게!! 크앙!!</p>
               </div>
               <div class="recommendation-list" id="recommendation-list"></div>
               <p class="feedback-message" id="recommendation-message" role="status"></p>
-              <button class="pixel-button button-explore full-button" id="refresh-recommendations" type="button">🔍 사이트탐색</button>
+              <button class="pixel-button button-primary full-button" id="refresh-recommendations" type="button"><span class="px-icon" data-icon="search" aria-hidden="true"></span>사이트탐색</button>
             </section>
 
             <section class="tab-panel" id="panel-report" role="tabpanel" aria-labelledby="tab-report" data-panel="report" hidden>
@@ -104,43 +84,43 @@
               <div class="report-scroll" id="report-scroll">
               <div class="section-heading">
                 <div><p class="eyebrow">YOUR WEB DAY</p><h2>오늘의 리포트</h2></div>
-                <span class="heading-sparkle" aria-hidden="true">▦</span>
+                <span class="px-icon heading-icon" data-icon="chart" aria-hidden="true"></span>
               </div>
-              <div class="report-summary lcd-card">
-                <span class="report-icon" aria-hidden="true">◷</span>
-                <div><p class="eyebrow">오늘의 한 줄</p><p class="report-headline" id="report-headline">아직 오늘의 기록이 없어. 크앙!!</p></div>
+              <div class="report-summary px-box">
+                <p class="eyebrow">오늘의 한 줄</p>
+                <p class="report-headline" id="report-headline">아직 오늘의 기록이 없어. 크앙!!</p>
               </div>
-              <div class="report-empty lcd-card" id="report-empty" hidden>
-                <span class="empty-illustration" aria-hidden="true">◷</span>
+              <div class="report-empty px-box" id="report-empty" hidden>
+                <span class="empty-illustration" aria-hidden="true"><span class="px-icon" data-icon="chart"></span></span>
                 <p>아직 오늘의 기록이 없어. 크앙!!</p>
               </div>
               <div class="report-details" id="report-details">
-              <div class="report-block lcd-card">
+              <div class="report-block px-box">
                 <div class="block-title"><h3>카테고리</h3><span>체류 비율</span></div>
                 <div class="category-meter" id="category-meter" aria-label="카테고리별 체류 비율">
-                  <span class="category-study"></span><span class="category-watch"></span><span class="category-trend"></span><span class="category-community"></span><span class="category-etc"></span>
+                  <span class="pattern-study"></span><span class="pattern-watch"></span><span class="pattern-trend"></span><span class="pattern-community"></span><span class="pattern-etc"></span>
                 </div>
                 <div class="legend">
-                  <span><i class="legend-study"></i>공부</span><span><i class="legend-watch"></i>시청</span><span><i class="legend-trend"></i>트렌드</span><span><i class="legend-community"></i>커뮤니티</span><span><i class="legend-etc"></i>기타</span>
+                  <span><i class="swatch pattern-study"></i>공부</span><span><i class="swatch pattern-watch"></i>시청</span><span><i class="swatch pattern-trend"></i>트렌드</span><span><i class="swatch pattern-community"></i>커뮤니티</span><span><i class="swatch pattern-etc"></i>기타</span>
                 </div>
               </div>
-              <div class="report-block lcd-card"><div class="block-title"><h3>많이 방문한 사이트</h3><span>TOP 5 · 체류 시간 순</span></div><ol class="site-list" id="top-sites"></ol></div>
-              <div class="report-block lcd-card"><div class="block-title"><h3>많이 검색한 키워드</h3><span>TOP 5</span></div><ol class="compact-list" id="top-searches"><li class="list-empty">검색이 없어요</li></ol></div>
+              <div class="report-block px-box"><div class="block-title"><h3>많이 방문한 사이트</h3><span>TOP 5 · 체류 시간 순</span></div><ol class="site-list" id="top-sites"></ol></div>
+              <div class="report-block px-box"><div class="block-title"><h3>많이 검색한 키워드</h3><span>TOP 5</span></div><ol class="compact-list" id="top-searches"><li class="list-empty">검색이 없어요</li></ol></div>
               </div>
               </div>
-              <p class="summary-output" id="summary-output" role="status" hidden></p>
-              <button class="pixel-button summary-button" id="play-summary" type="button">🐾 오늘 요약 듣기</button>
+              <p class="summary-output px-box" id="summary-output" role="status" hidden></p>
+              <button class="pixel-button button-primary summary-button" id="play-summary" type="button"><span class="px-icon" data-icon="chart" aria-hidden="true"></span>오늘 요약 듣기</button>
             </section>
           </div>
         </section>
 
         <section class="settings-view" id="settings-view" aria-labelledby="settings-title" hidden>
           <div class="settings-heading">
-            <button class="back-button" id="close-settings" type="button" aria-label="설정 닫기">← 돌아가기</button>
+            <button class="back-button px-box" id="close-settings" type="button" aria-label="설정 닫기"><span class="px-icon" data-icon="back" aria-hidden="true"></span>돌아가기</button>
             <h2 id="settings-title">환경 설정</h2>
           </div>
           <div class="settings-content">
-            <fieldset class="settings-group">
+            <fieldset class="settings-group px-box">
               <legend>페이지 펫</legend>
               <label class="setting-row" for="setting-pet-visible"><span>페이지에 펫 표시</span><input id="setting-pet-visible" data-setting="petVisible" type="checkbox"></label>
               <label class="setting-row select-row" for="setting-corner"><span>펫 위치</span><select id="setting-corner" data-setting="petCorner"><option value="bottom-right">우하단</option><option value="bottom-left">좌하단</option><option value="top-right">우상단</option><option value="top-left">좌상단</option></select></label>
@@ -151,13 +131,13 @@
               </div>
             </fieldset>
 
-            <fieldset class="settings-group">
+            <fieldset class="settings-group px-box">
               <legend>말풍선</legend>
               <label class="setting-row select-row" for="setting-bubble-interval"><span>최소 간격</span><select id="setting-bubble-interval" data-setting="bubbleIntervalMin"><option value="5">5분</option><option value="10">10분</option><option value="30">30분</option><option value="60">60분</option></select></label>
               <label class="setting-row" for="setting-quiet-mode"><span>조용히 모드</span><input id="setting-quiet-mode" data-setting="quietMode" type="checkbox"></label>
             </fieldset>
 
-            <fieldset class="settings-group">
+            <fieldset class="settings-group px-box">
               <legend>일반</legend>
               <label class="setting-row select-row" for="setting-city"><span>도시</span><select id="setting-city" data-setting="city"></select></label><!-- 옵션은 popup.js의 CITIES 상수로 만든다 -->
               <label class="setting-row" for="setting-fast-mode"><span>Fast Mode <small>시연용 빠른 성장</small></span><input id="setting-fast-mode" data-setting="fastMode" type="checkbox"></label>
@@ -172,13 +152,13 @@
     </div>
 
     <dialog class="confirm-dialog" id="reset-dialog" aria-labelledby="reset-title">
-      <div class="dialog-art" aria-hidden="true">🥚</div>
+      <div class="dialog-art" id="reset-art" aria-hidden="true"></div>
       <p class="eyebrow">START OVER?</p>
       <h2 id="reset-title">다마고치를 초기화할까요?</h2>
       <p>모든 기록이 사라지고<br>알부터 다시 시작해요.</p>
       <div class="dialog-actions">
-        <button class="pixel-button button-muted" id="cancel-reset" type="button">취소</button>
-        <button class="pixel-button button-danger" id="confirm-reset" type="button">초기화</button>
+        <button class="pixel-button" id="cancel-reset" type="button">취소</button>
+        <button class="pixel-button button-primary" id="confirm-reset" type="button"><span class="px-icon" data-icon="reset" aria-hidden="true"></span>초기화</button>
       </div>
     </dialog>
   </body>

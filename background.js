@@ -237,7 +237,6 @@ function onWeatherError(context) {
 
 const TRACKED_CATEGORIES = ["study", "watch", "trend", "community"];
 const SENSITIVE_URL_KEYWORDS = ["login", "signin", "checkout", "payment"];
-const IDLE_DETECTION_SEC = 60;
 const TICK_ALARM = "tick";
 const HATCH_VISITS_NEEDED = 3;
 const HATCH_TEXT = "알에서 나왔어!! 반가워, 크앙!!!";
@@ -246,8 +245,9 @@ const VISIT_EXP_COOLDOWN_MS = 30 * 60 * 1000;
 // 절전·알람 지연 등으로 이벤트가 끊겼을 때 시간이 과하게 쌓이는 것을 막는다.
 const MAX_SETTLE_MS = 15 * 60 * 1000;
 const RULES = {
-  normal: { visitExp: 2, streakMs: 10 * 60 * 1000, streakExp: 3, tickMin: 1 },
-  fast: { visitExp: 20, streakMs: 60 * 1000, streakExp: 30, tickMin: 0.5 }
+  // idleSec: 일반은 5분(글을 읽는 동안 입력이 없어도 공부 시간이 잘리지 않게), Fast Mode는 시연용 60초
+  normal: { visitExp: 2, streakMs: 10 * 60 * 1000, streakExp: 3, tickMin: 1, idleSec: 300 },
+  fast: { visitExp: 20, streakMs: 60 * 1000, streakExp: 30, tickMin: 0.5, idleSec: 60 }
 };
 
 // storage를 읽고-고치고-쓰는 작업이 겹치지 않도록 한 줄로 세운다(메모리 큐일 뿐, 상태는 storage에 있다).
@@ -429,7 +429,7 @@ async function syncSession({ reason, idleState, navigatedTabId }) {
     activeTabId: tab?.id ?? 0,
     domain,
     category,
-    idleState: idleState ?? (["startup", "installed"].includes(reason) ? await chrome.idle.queryState(IDLE_DETECTION_SEC) : prev.idleState),
+    idleState: idleState ?? (["startup", "installed"].includes(reason) ? await chrome.idle.queryState(rules.idleSec) : prev.idleState),
     audible: tab?.audible === true,
     lastActiveAt: now
   };
@@ -541,6 +541,24 @@ async function ensureTickAlarm(fastMode) {
   }
 }
 
+function idleSecFor(fastMode) {
+  return fastMode ? RULES.fast.idleSec : RULES.normal.idleSec;
+}
+
+// fastMode를 모르면 저장된 설정에서 읽는다. resync면 새 기준의 현재 idle 상태로 세션을 다시 정산한다.
+async function applyIdleDetection(fastMode, { resync = false } = {}) {
+  if (fastMode === undefined) {
+    const { settings } = await chrome.storage.local.get("settings");
+    fastMode = Boolean(settings?.fastMode);
+  }
+  const seconds = idleSecFor(fastMode);
+  chrome.idle.setDetectionInterval(seconds);
+  if (resync) {
+    const idleState = await chrome.idle.queryState(seconds);
+    await enqueueSync({ reason: "idle", idleState });
+  }
+}
+
 async function ensureTickAlarmFromSettings() {
   const { settings } = await chrome.storage.local.get("settings");
   await ensureTickAlarm(Boolean(settings?.fastMode));
@@ -614,8 +632,8 @@ async function handleMessage(message) {
   throw new Error(`지원하지 않는 요청입니다: ${message.type}`);
 }
 
-// 서비스 워커가 시작될 때마다 설정한다(60초 입력 없으면 idle).
-chrome.idle.setDetectionInterval(IDLE_DETECTION_SEC);
+// 서비스 워커가 시작될 때마다 모드에 맞는 idle 기준을 설정한다(일반 5분, Fast Mode 60초).
+applyIdleDetection().catch((error) => console.error("idle 기준을 설정하지 못했습니다.", error));
 
 chrome.runtime.onInstalled.addListener(() => {
   const ready = ensureDefaultState().catch((error) => {
@@ -692,6 +710,9 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     if (Boolean(before.fastMode) !== Boolean(after.fastMode)) {
       // Fast Mode: tick 30초, 연속 체류 1분 기준
       ensureTickAlarm(Boolean(after.fastMode)).catch((error) => console.error("tick 알람을 바꾸지 못했습니다.", error));
+      // idle 기준도 바로 바꾸고, 새 기준으로 본 현재 상태를 반영한다
+      applyIdleDetection(Boolean(after.fastMode), { resync: true })
+        .catch((error) => console.error("idle 기준을 바꾸지 못했습니다.", error));
     }
     if (JSON.stringify(before.hiddenDomains ?? []) !== JSON.stringify(after.hiddenDomains ?? [])) {
       enqueueSync({ reason: "settings" }); // 지금 탭이 숨김 사이트가 됐으면 바로 세기 중단

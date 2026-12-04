@@ -187,13 +187,21 @@ function renderStatus() {
   byId("fullness-message").textContent = fullness === 0
     ? "배고파서 힘이 없어... 크앙??"
     : fullness <= 50 ? "간식이 필요해!! 크앙!!" : "배가 든든해!! 크앙!!";
-  byId("trait-label").textContent = traitPercent === null
-    ? "아직 몰라요"
-    : intelligence === 50 ? "균형 탐험가" : intelligence > 50 ? "공부하는 탐험가" : "호기심 탐험가";
+  byId("trait-label").textContent = traitLabel(form, traitPercent);
   byId("intelligence-label").textContent = `${intelligence}%`;
   byId("interest-label").textContent = `${interest}%`;
   byId("intelligence-meter").style.width = `${intelligence}%`;
   byId("interest-meter").style.width = `${interest}%`;
+}
+
+// 성향 이름(PRD FR-8). 진화 뒤에는 진화 형태 이름, 진화 전에는 최근 7일 지능 비율로 정한다.
+const TRAIT_LEAN_PERCENT = 60;
+function traitLabel(form, intelligencePercent) {
+  if (form !== "egg" && form !== "baby") return formLabels[form];
+  if (intelligencePercent === null) return "아직 몰라요";
+  if (intelligencePercent >= TRAIT_LEAN_PERCENT) return "공부 쪽이야";
+  if (100 - intelligencePercent >= TRAIT_LEAN_PERCENT) return "놀이 쪽이야";
+  return "반반이야";
 }
 
 function getTraitPercent() {
